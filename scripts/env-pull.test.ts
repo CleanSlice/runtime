@@ -38,4 +38,9 @@ describe('env-pull', () => {
   test('refuses a value that spans lines and names the key', () => {
     expect(() => renderEnv({ CERT: 'a\nb' })).toThrow('CERT');
   });
+
+  test('refuses a key a reader would split differently', () => {
+    expect(() => renderEnv({ 'A\nB': 'x' })).toThrow('letters, digits');
+    expect(() => renderEnv({ 'A=B': 'x' })).toThrow('letters, digits');
+  });
 });

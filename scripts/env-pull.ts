@@ -22,7 +22,7 @@
  * quotes on. A key Infisical does not have is kept and named, never dropped.
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -61,6 +61,9 @@ export function renderEnv(env: Env): string {
   const lines = Object.keys(env)
     .sort()
     .map((key) => {
+      if (!/^[A-Za-z0-9_]+$/.test(key)) {
+        throw new Error(`"${key}" is not a key ${TARGET_FILE} can hold: letters, digits and _ only.`);
+      }
       const value = env[key]!;
       if (/[\r\n]/.test(value)) {
         throw new Error(`${key} spans several lines; ${TARGET_FILE} holds one value per line.`);
@@ -145,9 +148,15 @@ function main(): void {
   const { env, localOnly } = mergeEnv(pulled, local);
 
   // Written next to the target and moved over it, so a failure halfway leaves the old file.
+  // A leftover draft is removed, not reused: `wx` creates a fresh 0600 file and never follows a link.
   const draft = `${target}.tmp`;
-  writeFileSync(draft, renderEnv(env), { mode: 0o600 });
-  renameSync(draft, target);
+  rmSync(draft, { force: true });
+  try {
+    writeFileSync(draft, renderEnv(env), { mode: 0o600, flag: 'wx' });
+    renameSync(draft, target);
+  } finally {
+    rmSync(draft, { force: true });
+  }
 
   console.log(`${TARGET_FILE}: ${Object.keys(pulled).length} keys from Infisical (${login.INFISICAL_ENV}).`);
   if (localOnly.length) {
