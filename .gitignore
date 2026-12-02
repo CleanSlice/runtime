@@ -14,3 +14,4 @@ dist/
 
 # Per-developer tracker/API tokens — never committed (copied into worktrees via .worktreeinclude)
 .env.project
+.env.infisical
