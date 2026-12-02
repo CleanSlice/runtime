@@ -14,7 +14,8 @@
     "build": "bun build src/index.ts --outdir dist --target bun && bun build src/cli.ts --outfile dist/cli.js --target bun",
     "test": "bun test",
     "monitor": "bash scripts/monitor.sh",
-    "eval": "bun run scripts/eval.ts"
+    "eval": "bun run scripts/eval.ts",
+    "env:pull": "bun scripts/env-pull.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.79.0",
