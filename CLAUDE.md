@@ -19,6 +19,8 @@ Write it so that someone who did not follow the work understands the PR in under
 2. **How it was done.** Name the practice or pattern it follows, in plain words.
 3. **Why this way** (optional, short). Explain why this beats the obvious alternative, and add anything the reviewer must know: risk, migration, follow-up.
 
+If the PR changes UI, put a Before | After pair of screenshots right after the paragraphs. Take both with the Playwright plugin at the same viewport: the affected route on `main` is Before, and the same route on the branch is After. Keep the files in the scratchpad and never commit them. Attach them as assets of the repo's `pr-screenshots` pre-release, which is storage, not a release. Upload with `gh release upload pr-screenshots RANCH-<n>-before.png RANCH-<n>-after.png -R <owner>/<repo> --clobber`, then link each file as `https://github.com/<owner>/<repo>/releases/download/pr-screenshots/<file>`. If the repo has no such release yet, create it once with `gh release create pr-screenshots --target main --prerelease --title "PR screenshots (not a release)" --notes "Storage for PR screenshots."`. Never give it a `v*` tag, because that would start a real release. A PR with no UI change has no screenshots.
+
 Then add a short tail and nothing more:
 
 - `Task: RANCH-<n>` with its link.
@@ -26,13 +28,17 @@ Then add a short tail and nothing more:
 
 Leave these out: file-by-file lists, type or interface listings, heading trees, jargon, and retelling the diff. Name code only where the reader needs that name to follow the change.
 
-Example:
+Example, for a change with UI:
 
-> Agents sometimes lost their skills after a restart. A skill marked "always on" was read only when the agent first started, so a restart dropped it until someone edited the skill again.
+> The agent page showed "Online" even after an agent's pod had crashed, so people kept writing to an agent that could not answer them.
 >
-> The runtime now reads always-on skills every time it starts, through the same loader it uses for the other skills, so both kinds follow one path.
+> The status now comes from the agent's last heartbeat instead of from the deploy record. The badge turns grey after a minute without one, the same rule the bot channels already use.
 >
-> An alternative was to save the skill list on disk, but the saved copy would drift from the skill files. Agents that are already running pick up the fix on their next restart; nothing needs to migrate.
+> A cheaper option was to poll the pod from the browser, but that only works for admins and puts extra load on the cluster. Old agents send heartbeats already, so nothing needs to migrate.
+>
+> | Before | After |
+> |---|---|
+> | ![before](https://github.com/CleanSlice/ranch/releases/download/pr-screenshots/RANCH-42-before.png) | ![after](https://github.com/CleanSlice/ranch/releases/download/pr-screenshots/RANCH-42-after.png) |
 >
 > Task: [RANCH-42](https://tasks.dreamvention.com/dreamvention/browse/RANCH-42/)
-> Checked: `bun test src/slices/agent/skill`, `bun run build`; no UI change.
+> Checked: `bun test src/slices/agent/heartbeat`, `bun run build`; Playwright at 390 px and 1440 px on `/agents/:id`.
