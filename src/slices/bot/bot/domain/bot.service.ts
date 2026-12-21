@@ -61,7 +61,14 @@ export class BotService {
     // starts with a slash is not a command of somebody sitting in this chat.
     if (gate !== GateTypes.Colleague) {
       const cmdResult = await this.deps.commands.handle(
-        { from: msg.from, channel: msg.channel, sessionId, text: msg.text, isAdmin },
+        {
+          from: msg.from,
+          channel: msg.channel,
+          sessionId,
+          text: msg.text,
+          isAdmin,
+          ...(gate === GateTypes.Member ? { admitted: true } : {}),
+        },
         send,
       )
       if (cmdResult.handled) {
@@ -73,8 +80,8 @@ export class BotService {
     }
 
     // Access check: only a visitor is put to the strategy. An administrator
-    // the hub vouches for is in no list of it, and a colleague's question
-    // was let through by Ranch.
+    // the hub vouches for is in no list of it, a colleague's question was
+    // let through by Ranch, and so was a signed-in console person (RANCH-88).
     if (gate === GateTypes.Visitor && !this.deps.access.isAllowed(msg.from)) {
       const user = this.deps.access.getUser(msg.from) ?? this.deps.access.registerPending(msg.from)
       await send(`🔒 Access denied.\n\nSend this code to the bot owner to get access:\n\n🔑 *${user.accessCode}*`)
