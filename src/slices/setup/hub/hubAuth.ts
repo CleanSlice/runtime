@@ -23,17 +23,14 @@ export function hubHeaders(key: string): Record<string, string> {
 
 /**
  * A call made for whoever the turn belongs to. A person the hub vouched for
- * goes with the agent's token and their acting token.
- *
- * shortcut: a turn with no acting token (a messenger sender, a share
- * visitor) goes with the key alone, as before, because Ranch refuses the
- * agent's token without a person's proof on these routes and such people
- * would lose browser sign-in. Upgrade when Ranch decides what proves them;
- * it must happen before Ranch stops taking the key alone.
+ * goes with the agent's token and their acting token. A turn nobody signed
+ * in for (a messenger sender, a share visitor) goes with the agent's token
+ * alone: Ranch keeps what is theirs under the name they came with, and
+ * takes nothing on the key alone (RANCH-91).
  */
 export function hubHeadersFor(key: string, actor: IActor | undefined): Record<string, string> {
   const own = hubHeaders(key)
-  if (actor?.kind !== "person" || !own.authorization) return { "x-bridle-api-key": key }
+  if (actor?.kind !== "person" || !own.authorization) return own
   return { ...own, [ACTING_TOKEN_HEADER]: actor.token }
 }
 
