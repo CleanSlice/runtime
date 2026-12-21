@@ -21,6 +21,7 @@ import type { ISource } from "../../../../../runtime/loop/domain/loop.types"
 import { randomUUID } from "crypto"
 import { io, type Socket } from "socket.io-client"
 import { createLogger } from "../../../../logger"
+import { hubHandshake } from "../../../../hub/hubAuth"
 
 const log = createLogger("bridle")
 
@@ -533,13 +534,12 @@ export class BridleRepository implements IChannelGateway {
       reconnection: true,
       reconnectionDelay: 3000,
       reconnectionAttempts: Infinity,
-      auth: {
-        apiKey: process.env.BRIDLE_API_KEY ?? "",
-        // Prefer BRIDLE_AGENT_ID; fall back to BRIDLE_BOT_ID so older
-        // workflow templates / .env files keep working through the rename.
-        agentId:
-          process.env.BRIDLE_AGENT_ID ?? process.env.BRIDLE_BOT_ID ?? "",
-      },
+      // Prefer BRIDLE_AGENT_ID; fall back to BRIDLE_BOT_ID so older
+      // workflow templates / .env files keep working through the rename.
+      auth: hubHandshake(
+        process.env.BRIDLE_API_KEY ?? "",
+        process.env.BRIDLE_AGENT_ID ?? process.env.BRIDLE_BOT_ID ?? "",
+      ),
     })
 
     this.socket.on("connect", () => {

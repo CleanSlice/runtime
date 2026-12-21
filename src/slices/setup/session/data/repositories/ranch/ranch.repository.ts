@@ -3,6 +3,7 @@ import type {
   IRuntimeSession,
   ILoginInstruction,
 } from "../../../domain/session.types"
+import { hubHeaders } from "../../../../hub/hubAuth"
 
 // Ranch host adapter. ALL knowledge of the Ranch API — its endpoint
 // paths, its `x-bridle-api-key` auth, its env vars — is concentrated in
@@ -45,7 +46,7 @@ export class RanchSessionRepository implements ISessionGateway {
     const url = new URL(`${base}/integrations/internal/accounts`)
     url.searchParams.set("userId", userId)
     const res = await fetch(url.toString(), {
-      headers: { "x-bridle-api-key": key },
+      headers: hubHeaders(key),
     })
     if (!res.ok) {
       throw new Error(`Session host returned ${res.status} ${res.statusText}`)
@@ -67,7 +68,7 @@ export class RanchSessionRepository implements ISessionGateway {
       url.searchParams.set("userId", ownerUserId())
       url.searchParams.set("profile", profile)
       const res = await fetch(url.toString(), {
-        headers: { "x-bridle-api-key": key },
+        headers: hubHeaders(key),
       })
       if (!res.ok) return null
       const body = (await res.json()) as { data?: unknown }
@@ -86,7 +87,7 @@ export class RanchSessionRepository implements ISessionGateway {
       method: "POST",
       headers: {
         "content-type": "application/json",
-        "x-bridle-api-key": key,
+        ...hubHeaders(key),
       },
       body: JSON.stringify({ userId, service, accountKey }),
     })
@@ -105,7 +106,7 @@ export class RanchSessionRepository implements ISessionGateway {
     url.searchParams.set("userId", userId)
     if (service) url.searchParams.set("service", service)
     const res = await fetch(url.toString(), {
-      headers: { "x-bridle-api-key": key },
+      headers: hubHeaders(key),
     })
     if (!res.ok) {
       throw new Error(`Session host returned ${res.status} ${res.statusText}`)

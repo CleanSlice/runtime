@@ -5,6 +5,8 @@ import type { Tool, ToolContext } from "../../../domain/tool.types"
 import { harvestStorageState } from "./cookieHarvest"
 import { resolveStatePath } from "./browserStatePath"
 import { createLogger } from "../../../../../setup/logger"
+import { hubHeadersFor } from "../../../../../setup/hub/hubAuth"
+import { actorOf, type IActor } from "../../../../../setup/mcp/domain/actor"
 
 const log = createLogger("browser_login")
 
@@ -24,19 +26,34 @@ interface ISessionPayload {
   vncUrl: string | null
 }
 
+/** What Ranch said when it refused, for the model to pass on. */
+async function refusal(res: Response): Promise<string> {
+  const text = await res.text().catch(() => "")
+  try {
+    const message = (JSON.parse(text) as { message?: unknown }).message
+    if (typeof message === "string" && message) return message.slice(0, 300)
+  } catch {
+    // Not JSON: the text is all there is.
+  }
+  return text.slice(0, 300)
+}
+
 async function openPoolSession(
   userId: string,
   accountKey: string,
+  actor: IActor | undefined,
 ): Promise<ISessionPayload | { error: string }> {
   const base = ranchBase()
   const key = bridleKey()
   if (!base || !key) return { error: "Browser pool not configured (RANCH_API_URL / BRIDLE_API_KEY missing)" }
   const res = await fetch(`${base}/browser/internal/sessions`, {
     method: "POST",
-    headers: { "content-type": "application/json", "x-bridle-api-key": key },
+    headers: { "content-type": "application/json", ...hubHeadersFor(key, actor) },
     body: JSON.stringify({ userId, accountKey }),
   }).catch((e) => ({ ok: false, status: 0, text: () => Promise.resolve((e as Error).message) }) as Response)
-  if (!res.ok) return { error: `Pool refused session (${res.status})` }
+  // The sentence says who holds the shared browser and until when (409):
+  // it is for the person, and a retry before that time gets the same answer.
+  if (!res.ok) return { error: `Pool refused session (${res.status}): ${await refusal(res)}` }
   const body = (await res.json()) as { data?: ISessionPayload } | ISessionPayload
   const data = "data" in body && body.data ? body.data : (body as ISessionPayload)
   if (!data?.session?.id) return { error: "Pool returned malformed payload" }
@@ -146,8 +163,18 @@ Do not ask the user to log in at the real site URL (instagram.com etc.) — the 
     const userId = ctx.from && ctx.from !== "cron" && ctx.from !== "heartbeat" ? ctx.from : ""
     if (!userId) return { ok: false, error: "browser_login requires a user context (ctx.from)" }
 
-    const sessionRes = await openPoolSession(userId, profile)
+    const sessionRes = await openPoolSession(userId, profile, actorOf(ctx))
     if ("error" in sessionRes) return { ok: false, error: sessionRes.error }
+    // The session exists but somebody else holds the one shared browser:
+    // Ranch gives no link and no address to connect to (RANCH-79).
+    if (!sessionRes.cdpUrl || !sessionRes.vncUrl) {
+      return {
+        ok: false,
+        sessionId: sessionRes.session.id,
+        error:
+          "The shared browser is in use by somebody else right now, so there is no sign-in link yet. Tell the person to try again in a few minutes; do not call this again in the same turn.",
+      }
+    }
 
     let warm: "ok" | "failed" = "ok"
     try {
@@ -194,7 +221,8 @@ After this returns ok, subsequent browser_play calls with the same profile reuse
     // run harvest over the WARM CDP socket. Opening our own WS would
     // spawn a parallel Chrome trying to claim the same --user-data-dir,
     // and Chrome refuses to start with a locked profile.
-    const sessionRes = await openPoolSession(userId, profile)
+    const actor = actorOf(ctx)
+    const sessionRes = await openPoolSession(userId, profile, actor)
     if ("error" in sessionRes) return { ok: false, error: sessionRes.error }
 
     const base = ranchBase()
@@ -205,7 +233,7 @@ After this returns ok, subsequent browser_play calls with the same profile reuse
       `${base}/browser/internal/sessions/${sessionRes.session.id}/harvest`,
       {
         method: "POST",
-        headers: { "content-type": "application/json", "x-bridle-api-key": key },
+        headers: { "content-type": "application/json", ...hubHeadersFor(key, actor) },
         body: JSON.stringify({ userId }),
       },
     ).catch((e) => ({ ok: false, status: 0, text: () => Promise.resolve((e as Error).message) }) as Response)
@@ -245,7 +273,7 @@ After this returns ok, subsequent browser_play calls with the same profile reuse
     // cookies are saved either way.
     await fetch(`${base}/browser/internal/sessions/${sessionRes.session.id}/status`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-bridle-api-key": key },
+      headers: { "content-type": "application/json", ...hubHeadersFor(key, actor) },
       body: JSON.stringify({ userId, status: "idle" }),
     }).catch(() => {})
 

@@ -3,6 +3,7 @@ import { join } from "path"
 import { IUsageGateway } from "../domain/usage.gateway"
 import type { IDailyUsage } from "../domain/usage.types"
 import { createLogger } from "../../../setup/logger"
+import { hubHeaders } from "../../../setup/hub/hubAuth"
 
 const log = createLogger("usage")
 
@@ -62,7 +63,7 @@ export class UsageGateway extends IUsageGateway {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "x-bridle-api-key": this.apiKey,
+        ...hubHeaders(this.apiKey),
       },
       body: JSON.stringify({
         date: usage.date,
