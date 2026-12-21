@@ -9,6 +9,12 @@ export interface ICommandContext {
    * no list here names. Absent → the access list is asked about `from`.
    */
   isAdmin?: boolean
+  /**
+   * Let in without the access strategy (RANCH-88): a person signed in to a
+   * Ranch console, whom Ranch already let reach this agent. `/start` then
+   * greets them instead of handing out an access code.
+   */
+  admitted?: boolean
 }
 
 export interface ICommandResult {

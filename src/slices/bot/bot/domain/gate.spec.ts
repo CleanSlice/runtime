@@ -35,7 +35,7 @@ describe("gateFor", () => {
 /** `BotService` with everything around it recorded. */
 function make(opts: { adminIds?: string[]; allowed?: string[]; pendingCode?: string } = {}) {
   const sent: Array<{ to: string; text: string }> = []
-  const commands: Array<{ from: string; text: string; isAdmin?: boolean }> = []
+  const commands: Array<{ from: string; text: string; isAdmin?: boolean; admitted?: boolean }> = []
   const asked: string[] = []
   const registered: string[] = []
   const approved: string[] = []
@@ -59,8 +59,8 @@ function make(opts: { adminIds?: string[]; allowed?: string[]; pendingCode?: str
   const bot = new BotService({
     access: access as never,
     commands: {
-      handle: async (ctx: { from: string; text: string; isAdmin?: boolean }) => {
-        commands.push({ from: ctx.from, text: ctx.text, isAdmin: ctx.isAdmin })
+      handle: async (ctx: { from: string; text: string; isAdmin?: boolean; admitted?: boolean }) => {
+        commands.push({ from: ctx.from, text: ctx.text, isAdmin: ctx.isAdmin, admitted: ctx.admitted })
         return { handled: ctx.text.startsWith("/") }
       },
     } as never,
@@ -182,5 +182,67 @@ describe("BotService.route — everybody else, as before", () => {
     expect(await bot.route(hub("share-7", "/start"), "s")).toEqual({ action: "handled" })
     expect(commands).toEqual([{ from: "share-7", text: "/start", isAdmin: false }])
     expect(asked).toEqual([])
+  })
+})
+
+/**
+ * A person signed in to a Ranch console (RANCH-88). The hub attaches an
+ * acting token to every message such a socket sends, and only after Ranch
+ * let them reach this agent; asking them for an access code asked again what
+ * Ranch had answered. Share links and anonymous embeds carry none.
+ */
+describe("gateFor — a signed-in console person", () => {
+  const acting = { token: "acting-1" }
+
+  test("a bridle message with an acting token is a member's", () => {
+    expect(gateFor({ channel: "bridle", acting }, false)).toBe(GateTypes.Member)
+  })
+
+  test("an administrator stays an administrator, a hand-over a colleague's", () => {
+    expect(gateFor({ channel: "bridle", acting }, true)).toBe(GateTypes.Admin)
+    expect(gateFor({ channel: "bridle", acting, handover: { token: "h" } }, false)).toBe(GateTypes.Colleague)
+  })
+
+  test("no token, an empty one, or another channel is a visitor", () => {
+    expect(gateFor({ channel: "bridle" }, false)).toBe(GateTypes.Visitor)
+    expect(gateFor({ channel: "bridle", acting: { token: "" } }, false)).toBe(GateTypes.Visitor)
+    expect(gateFor({ channel: "telegram", acting }, false)).toBe(GateTypes.Visitor)
+  })
+})
+
+describe("BotService.route — a signed-in console person", () => {
+  const acting = { token: "acting-1", role: "User" }
+  const member = (text: string) => hub("user-b", text, { acting } as Partial<Message>)
+
+  test("is let in without the access strategy, where they were sent an access code", async () => {
+    const { bot, asked, registered, sent } = make()
+
+    expect(await bot.route(member("привет, где я"), "s")).toEqual({ action: "new-task" })
+    expect(asked).toEqual([])
+    expect(registered).toEqual([])
+    expect(sent).toEqual([])
+  })
+
+  test("approves no access code: that is an administrator's", async () => {
+    const { bot, approved } = make({ pendingCode: "ABC123" })
+
+    await bot.route(member("ABC123"), "s")
+
+    expect(approved).toEqual([])
+  })
+
+  test("runs commands as a non-administrator, told they are let in", async () => {
+    const { bot, commands } = make()
+
+    await bot.route(member("/start"), "s")
+
+    expect(commands).toEqual([{ from: "user-b", text: "/start", isAdmin: false, admitted: true }])
+  })
+
+  test("the same message on a share link, with no acting token, is still asked for a code", async () => {
+    const { bot, sent } = make()
+
+    expect(await bot.route(hub("share-7", "hello"), "s")).toEqual({ action: "handled" })
+    expect(sent[0]!.text).toContain("Access denied")
   })
 })

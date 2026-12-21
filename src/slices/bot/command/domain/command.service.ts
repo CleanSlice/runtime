@@ -359,7 +359,7 @@ export class CommandService {
   }
 
   private async handleStart(ctx: ICommandContext, send: SendFn): Promise<ICommandResult> {
-    if (this.isAdmin(ctx) || this.deps.access.isAllowed(ctx.from)) {
+    if (ctx.admitted === true || this.isAdmin(ctx) || this.deps.access.isAllowed(ctx.from)) {
       await send(`👋 Привіт! Я твій AI-агент.\n\nНадішли будь-яке повідомлення, щоб почати.\nВикористовуй /help, щоб побачити доступні команди.`)
       return { handled: true }
     }

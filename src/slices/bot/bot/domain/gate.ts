@@ -21,6 +21,11 @@ export const GateTypes = {
   Colleague: "colleague",
   /** An administrator: approves access codes, runs every command, is let in. */
   Admin: "admin",
+  /**
+   * A person signed in to a Ranch console (RANCH-88): let in, approves
+   * nothing, runs commands as a non-administrator.
+   */
+  Member: "member",
   /** Anybody else: the only one the access strategy is asked about. */
   Visitor: "visitor",
 } as const
@@ -32,11 +37,20 @@ export type GateTypes = (typeof GateTypes)[keyof typeof GateTypes]
  * administrator's, whatever else the message says of itself. An
  * administrator is let in without asking the strategy, as a configured
  * admin id always was (every strategy lets those through).
+ *
+ * A bridle message with an acting token is from a person Ranch signed in
+ * and let reach this agent (its access lists, RANCH-85/RANCH-88): asking
+ * them for a code to send to "the bot owner" asked again what Ranch had
+ * answered, and in the console there is nobody to send it to. Share links
+ * and anonymous embeds carry no acting token and stay visitors; Telegram
+ * and the other channels never set one.
  */
 export function gateFor(
-  msg: { handover?: { token: string } },
+  msg: { handover?: { token: string }; channel?: string; acting?: { token?: string } },
   isAdmin: boolean,
 ): GateTypes {
   if (msg.handover?.token) return GateTypes.Colleague
-  return isAdmin === true ? GateTypes.Admin : GateTypes.Visitor
+  if (isAdmin === true) return GateTypes.Admin
+  if (msg.channel === "bridle" && msg.acting?.token) return GateTypes.Member
+  return GateTypes.Visitor
 }
