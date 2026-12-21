@@ -7,7 +7,8 @@ import { z } from "zod"
 import type { Tool, ToolContext } from "../../../agent/tool"
 import { IMcpGateway, type IMcpReconnectResult } from "../domain/mcp.gateway"
 import type { IMcpServerConfig } from "../domain/mcp.types"
-import { ACTOR_META_KEY, actorLabel, type IActor } from "../domain/actor"
+import { ACTOR_META_KEY, actorLabel, actorOf, type IActor } from "../domain/actor"
+import { hubHeaders, hubHeadersFor } from "../../hub/hubAuth"
 import { connectTimeoutMs, isBrokenConnection, isLostSession, isRefused } from "../domain/retryPolicy"
 import { redactError, type IToolServerState, type ToolServerStateTypes } from "../domain/toolState"
 import {
@@ -895,7 +896,12 @@ export class McpGateway extends IMcpGateway {
         try {
           const res = await fetch(`${base}/mcp-servers/${cfg.id}/oauth/start`, {
             method: "POST",
-            headers: { "content-type": "application/json", "x-bridle-api-key": key },
+            // The agent's shared account is the agent's own call; a person's
+            // link is asked for with that person's proof.
+            headers: {
+              "content-type": "application/json",
+              ...(subject === cfg.id ? hubHeaders(key) : hubHeadersFor(key, actorOf(ctx))),
+            },
             body: JSON.stringify({
               agentId,
               subject,
