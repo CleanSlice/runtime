@@ -29,10 +29,10 @@ describe("what a call to the hub carries", () => {
     })
   })
 
-  it("a turn nobody signed in for goes with the key alone", () => {
+  it("a turn nobody signed in for goes with the agent's token and no acting token", () => {
     process.env.RANCH_API_TOKEN = "agent-token"
     for (const actor of [undefined, { kind: "guest" } as const, { kind: "trusted", via: "internal" } as const]) {
-      expect(hubHeadersFor("key", actor)).toEqual({ "x-bridle-api-key": "key" })
+      expect(hubHeadersFor("key", actor)).toEqual({ "x-bridle-api-key": "key", authorization: "Bearer agent-token" })
     }
   })
 })
