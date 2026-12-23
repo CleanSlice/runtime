@@ -63,7 +63,7 @@ export class SessionService {
     const colon = sessionId.indexOf(":")
     const channel = colon >= 0 ? sessionId.slice(0, colon) : sessionId
     if (channel === "internal") return
-    const data = event.data as { text?: string; transient?: boolean } | undefined
+    const data = event.data as { text?: string; transient?: boolean; scheduled?: boolean } | undefined
     if (data?.transient === true) return
     const text = typeof data?.text === "string" ? data.text : ""
     try {
@@ -75,6 +75,7 @@ export class SessionService {
         role: event.type,
         ts: event.ts,
         preview: text.slice(0, PREVIEW_MAX),
+        ...(data?.scheduled === true ? { scheduled: true as const } : {}),
       })
     } catch {
       // Activity is best-effort telemetry — never let it break persistence.

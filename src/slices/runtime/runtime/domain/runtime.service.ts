@@ -299,6 +299,7 @@ export class RuntimeService {
         text: msg.text,
         from: msg.from,
         ...(msg.attachments?.length ? { attachments: msg.attachments } : {}),
+        ...(msg.scheduled ? { scheduled: true } : {}),
       },
     }
     await this.deps.session.append(sessionId, userEvent)

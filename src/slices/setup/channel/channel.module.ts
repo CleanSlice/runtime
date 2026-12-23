@@ -5,6 +5,7 @@ import { ChannelGateway } from "./data/channel.gateway"
 import type { ChannelConfig } from "./domain/channel.types"
 import type { BridleSyncHandler, BridleSessionClearHandler, BridleMcpConnectedHandler, BridleBrowserStateHandler, IBridleDebugPayload } from "./data/repositories/bridle/bridle.repository"
 import type { SessionActivity } from "../../agent/session/domain/activity"
+import type { IJobFailure } from "../../runtime/runtime/domain/cronTurn"
 import { existsSync } from "fs"
 import {
   migrateLegacyChannelFiles,
@@ -197,6 +198,19 @@ export class ChannelModule {
     const bridle = this.service.get("bridle")
     if (bridle instanceof ChannelGateway) {
       bridle.onBrowserState(handler)
+    }
+  }
+
+  /** Whether a channel of this name is registered, so a message to it has somewhere to go. */
+  isConnected(name: string): boolean {
+    return this.service.get(name) !== undefined
+  }
+
+  /** Tell the bridle hub a scheduled job did not run (RANCH-105). No-op without a bridle channel. */
+  reportJobFailure(failure: IJobFailure): void {
+    const bridle = this.service.get("bridle")
+    if (bridle instanceof ChannelGateway) {
+      bridle.reportJobFailure(failure)
     }
   }
 

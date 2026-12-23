@@ -17,6 +17,7 @@ import {
 } from "../../../domain/channel.types"
 import { isSilentReply, isSilentReplyPrefix } from "../../../../../agent/agent/domain/silentReply"
 import type { SessionActivity } from "../../../../../agent/session/domain/activity"
+import type { IJobFailure } from "../../../../../runtime/runtime/domain/cronTurn"
 import type { ISource } from "../../../../../runtime/loop/domain/loop.types"
 import { randomUUID } from "crypto"
 import { io, type Socket } from "socket.io-client"
@@ -428,6 +429,15 @@ export class BridleRepository implements IChannelGateway {
       this.sendToolState()
     }, TOOL_STATE_DEBOUNCE_MS)
     this.toolStateTimer.unref?.()
+  }
+
+  /**
+   * Tell the hub a scheduled job did not run (`job_failed`, RANCH-105). Sent
+   * even while the socket is down: socket.io keeps it for the reconnect, and
+   * nothing else would ever say the job was missed.
+   */
+  reportJobFailure(failure: IJobFailure): void {
+    this.socket?.emit("job_failed", failure)
   }
 
   private sendToolState(): void {

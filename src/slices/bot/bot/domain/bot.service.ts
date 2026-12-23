@@ -125,7 +125,7 @@ export class BotService {
         id: randomUUID(),
         type: "user",
         ts: Date.now(),
-        data: { text: msg.text, from: msg.from },
+        data: { text: msg.text, from: msg.from, ...(msg.scheduled ? { scheduled: true } : {}) },
       }
       await this.deps.session.append(sessionId, userEvent)
       return { action: "join", taskId: decision.taskId }
