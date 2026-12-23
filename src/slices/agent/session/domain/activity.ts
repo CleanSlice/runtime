@@ -10,6 +10,7 @@ export interface SessionActivity {
   role: "user" | "assistant"
   ts: number
   preview: string // truncated message text for the list row
+  scheduled?: true // a cron job's prompt: the hub does not count it as a person's message
 }
 
 /**

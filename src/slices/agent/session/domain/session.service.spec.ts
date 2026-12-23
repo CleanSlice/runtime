@@ -76,6 +76,14 @@ describe("SessionService activity emit", () => {
     expect(reports).toHaveLength(0)
   })
 
+  test("says that a turn is a scheduled job's prompt (RANCH-105)", async () => {
+    const { svc, reports } = harness()
+    await svc.append("telegram:-100", evt({ type: "user", data: { text: "Suggest topics", scheduled: true } }))
+    await svc.append("telegram:-100", evt({ type: "user", data: { text: "thanks" } }))
+    expect(reports[0].scheduled).toBe(true)
+    expect(reports[1]).not.toHaveProperty("scheduled")
+  })
+
   test("does nothing when no reporter is wired", async () => {
     const svc = new SessionService(noopGateway())
     await expect(svc.append("bridle:admin", evt({}))).resolves.toBeUndefined()

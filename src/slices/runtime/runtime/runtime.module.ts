@@ -18,6 +18,7 @@ import { TaskModule, type TaskManager } from "../../agent/task/task.module"
 import { RouterModule } from "../../agent/router/router.module"
 import { randomUUID } from "crypto"
 import { turnFlags, type TurnOriginTypes } from "./domain/turnOrigin"
+import { runCronJob } from "./domain/cronTurn"
 import { InitModule, type IAgentConfig } from "../init"
 import { SecretModule } from "../../setup/secret/secret.module"
 import { ActivityModule } from "../../bot/activity/activity.module"
@@ -34,6 +35,7 @@ import type { IActor } from "../../setup/mcp/domain/actor"
 const s3Log = createLogger("s3")
 const msgLog = createLogger("msg")
 const toolLog = createLogger("tools")
+const cronLog = createLogger("cron")
 
 /** External config passed by the entrypoint (index.ts / multi.ts) */
 export interface RuntimeConfig {
@@ -511,13 +513,14 @@ export class AgentRuntime {
     if (allMock) return
 
     this.cron.onJob(async job => {
-      await this.handleMessage(buildMessage({
-        id: randomUUID(), text: job.message,
-        from: job.to ?? "cron", channel: job.channel ?? "internal",
-        ts: Date.now(), role: MessageRoleTypes.System,
-        // An administrator's own job, addressed to their own conversation.
-        ...(job.admin === true && job.to ? { admin: true } : {}),
-      }), "self")
+      await runCronJob(job, {
+        isConnected: name => this.channel.isConnected(name),
+        handle: msg => this.handleMessage(msg, "self"),
+        reportFailure: failure => {
+          cronLog.error(`job "${failure.jobName}" (${failure.jobId.slice(0, 8)}) did not run: channel "${failure.channel}" is not connected`)
+          this.channel.reportJobFailure(failure)
+        },
+      })
     })
     this.cron.start()
 

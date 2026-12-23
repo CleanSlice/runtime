@@ -214,6 +214,12 @@ export interface Message {
   ts: number                          // unix timestamp ms
   metadata?: Record<string, unknown>
   /**
+   * A cron job's prompt, not something the person at `from` wrote (RANCH-105).
+   * Set by the cron wiring only and stored with the turn, so a console can
+   * tell the two apart. It grants nothing.
+   */
+  scheduled?: true
+  /**
    * What part types the originating client can render. Set by channels that
    * advertise it (Bridle SDK ≥ v0.12.0 sends `["streaming","images","files","ui"]`
    * on handshake; the hub forwards it on every message). Older clients and
@@ -328,6 +334,8 @@ export function buildMessage(fields: {
   admin?: boolean
   /** Another agent's question (see Message.handover). */
   handover?: IHandover
+  /** A cron job's prompt, not a person's message (see Message.scheduled). */
+  scheduled?: true
   metadata?: Record<string, unknown>
 }): Message {
   let parts: MessagePart[]
@@ -365,6 +373,7 @@ export function buildMessage(fields: {
     ...(fields.acting?.token ? { acting: fields.acting } : {}),
     ...(fields.admin === true ? { admin: true } : {}),
     ...(fields.handover?.token ? { handover: fields.handover } : {}),
+    ...(fields.scheduled ? { scheduled: true as const } : {}),
     metadata: fields.metadata,
   }
 }

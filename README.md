@@ -241,7 +241,7 @@ bun run cli cron enable <id>
 bun run cli cron disable <id>
 ```
 
-Manage cron jobs stored in `.agent/data/cron.json`. Jobs are picked up by the runtime and executed on schedule.
+Manage cron jobs stored in `.agent/data/cron.json`. Jobs are picked up by the runtime and executed on schedule. A job whose channel is not connected does not run: the log names the job and the channel, and the hub is told (`job_failed`).
 
 ### `memory`
 

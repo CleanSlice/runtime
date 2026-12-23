@@ -4,6 +4,7 @@ import { streamedText } from "../domain/channel.types"
 import type { ISource } from "../../../runtime/loop/domain/loop.types"
 import { isSilentReply } from "../../../agent/agent/domain/silentReply"
 import type { SessionActivity } from "../../../agent/session/domain/activity"
+import type { IJobFailure } from "../../../runtime/runtime/domain/cronTurn"
 import { TelegramRepository } from "./repositories/telegram/telegram.repository"
 import { SlackRepository } from "./repositories/slack/slack.repository"
 import { BridleRepository, type BridleSyncHandler, type BridleSessionClearHandler, type BridleMcpConnectedHandler, type BridleBrowserStateHandler, type IBridleDebugPayload } from "./repositories/bridle/bridle.repository"
@@ -109,6 +110,13 @@ export class ChannelGateway implements IChannelGateway {
   reportToolState(state: unknown): void {
     if (this.repository instanceof BridleRepository) {
       this.repository.reportToolState(state)
+    }
+  }
+
+  /** Report a job that did not run — only effective when this is a bridle channel. */
+  reportJobFailure(failure: IJobFailure): void {
+    if (this.repository instanceof BridleRepository) {
+      this.repository.reportJobFailure(failure)
     }
   }
 
