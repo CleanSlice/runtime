@@ -501,9 +501,10 @@ export class AgentRuntime {
       role: MessageRoleTypes.System,
     })
     // Internal (nobody is waiting), never the agent's own: the activity record
-    // names a channel and a from-id and nothing about who started the turn.
+    // names a channel and a from-id, not who started the turn, only whether
+    // they were a stranger.
     const { isInternal, selfStarted } = turnFlags("recovery", msg)
-    this.runtimeService.execute(msg, sessionId, isInternal, selfStarted)
+    this.runtimeService.execute(msg, sessionId, isInternal, selfStarted, recovery.isStranger)
   }
 
   /** Wire cron and heartbeat — both emit synthetic internal messages. */

@@ -20,7 +20,8 @@ export const SetAccessStrategyTool: Tool = {
   effect: "write",
   description:
     "Switch the bot's access strategy at runtime. The change is persisted to data/access.json " +
-    "and survives restarts. Admin-only.",
+    "and survives restarts. People signed in to Ranch and visitors with a share link are let in " +
+    "whatever the strategy; to stop the latter, revoke the link in Ranch. Admin-only.",
   schema,
   adminOnly: true,
   async execute(params: unknown, ctx: ToolContext): Promise<unknown> {

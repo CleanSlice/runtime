@@ -22,8 +22,9 @@ export const GateTypes = {
   /** An administrator: approves access codes, runs every command, is let in. */
   Admin: "admin",
   /**
-   * A person signed in to a Ranch console (RANCH-88): let in, approves
-   * nothing, runs commands as a non-administrator.
+   * Somebody Ranch let in: a person signed in to a console (RANCH-88) or a
+   * visitor with a share link (RANCH-148). Approves nothing, runs commands
+   * as a non-administrator.
    */
   Member: "member",
   /** Anybody else: the only one the access strategy is asked about. */
@@ -41,16 +42,17 @@ export type GateTypes = (typeof GateTypes)[keyof typeof GateTypes]
  * A bridle message with an acting token is from a person Ranch signed in
  * and let reach this agent (its access lists, RANCH-85/RANCH-88): asking
  * them for a code to send to "the bot owner" asked again what Ranch had
- * answered, and in the console there is nobody to send it to. Share links
- * and anonymous embeds carry no acting token and stay visitors; Telegram
- * and the other channels never set one.
+ * answered, and in the console there is nobody to send it to. The same goes
+ * for a visitor whose share link the hub has just checked: it says so with
+ * `admitted` (RANCH-148). Anonymous embeds carry neither and stay visitors;
+ * Telegram and the other channels never set them.
  */
 export function gateFor(
-  msg: { handover?: { token: string }; channel?: string; acting?: { token?: string } },
+  msg: { handover?: { token: string }; channel?: string; acting?: { token?: string }; admitted?: boolean },
   isAdmin: boolean,
 ): GateTypes {
   if (msg.handover?.token) return GateTypes.Colleague
   if (isAdmin === true) return GateTypes.Admin
-  if (msg.channel === "bridle" && msg.acting?.token) return GateTypes.Member
+  if (msg.channel === "bridle" && (msg.acting?.token || msg.admitted === true)) return GateTypes.Member
   return GateTypes.Visitor
 }

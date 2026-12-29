@@ -43,6 +43,7 @@ export class RecoveryService {
     return {
       channel: interrupted.channel,
       userId: interrupted.userId,
+      ...(interrupted.isStranger !== undefined ? { isStranger: interrupted.isStranger } : {}),
       instruction:
         `[recovery] The previous task was interrupted by a restart and was not completed.\n` +
         `Original request: "${interrupted.text}"\n` +

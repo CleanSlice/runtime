@@ -59,6 +59,7 @@ export class BotService {
 
     // Command routing. Another agent's question is a question: a text that
     // starts with a slash is not a command of somebody sitting in this chat.
+    let passthrough: string | undefined
     if (gate !== GateTypes.Colleague) {
       const cmdResult = await this.deps.commands.handle(
         {
@@ -71,22 +72,23 @@ export class BotService {
         },
         send,
       )
-      if (cmdResult.handled) {
-        if (cmdResult.passthrough) {
-          return { action: "passthrough", text: cmdResult.passthrough }
-        }
-        return { action: "handled" }
-      }
+      if (cmdResult.handled && !cmdResult.passthrough) return { action: "handled" }
+      passthrough = cmdResult.passthrough
     }
 
     // Access check: only a visitor is put to the strategy. An administrator
     // the hub vouches for is in no list of it, a colleague's question was
-    // let through by Ranch, and so was a signed-in console person (RANCH-88).
+    // let through by Ranch, and so were a signed-in console person (RANCH-88)
+    // and a visitor with a share link (RANCH-148).
     if (gate === GateTypes.Visitor && !this.deps.access.isAllowed(msg.from)) {
       const user = this.deps.access.getUser(msg.from) ?? this.deps.access.registerPending(msg.from)
+      accessLog.info(`denied: ${msg.from}`)
       await send(`🔒 Access denied.\n\nSend this code to the bot owner to get access:\n\n🔑 *${user.accessCode}*`)
       return { action: "handled" }
     }
+
+    // A command the model answers is routed like any other question.
+    if (passthrough) return { action: "passthrough", text: passthrough }
 
     // Stop detection: cancel all running tasks
     if (this.isStopCommand(msg.text)) {

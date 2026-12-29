@@ -10,9 +10,10 @@ export interface ICommandContext {
    */
   isAdmin?: boolean
   /**
-   * Let in without the access strategy (RANCH-88): a person signed in to a
-   * Ranch console, whom Ranch already let reach this agent. `/start` then
-   * greets them instead of handing out an access code.
+   * Let in without the access strategy: a person signed in to a Ranch console
+   * (RANCH-88) or a visitor with a share link (RANCH-148), whom Ranch already
+   * let reach this agent. `/start` then greets them instead of handing out an
+   * access code.
    */
   admitted?: boolean
 }

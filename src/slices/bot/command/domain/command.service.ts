@@ -2,6 +2,7 @@ import type { ICommandContext, ICommandResult } from "./command.types"
 import type { AccessModule } from "../../access/access.module"
 import type { StrategyName } from "../../access/domain/access.types"
 
+const accessLog = createLogger("access")
 const VALID_STRATEGIES: StrategyName[] = ["open", "public", "allowlist", "code", "approval"]
 import type { SkillModule } from "../../../agent/skill/skill.module"
 import type { VoiceModule } from "../../voice/voice.module"
@@ -11,6 +12,7 @@ import type { MemoryModule } from "../../../agent/memory/memory.module"
 import type { LlmModule } from "../../../setup/llm/llm.module"
 import type { IPromptBreakdown } from "../../../agent/agent/agent.module"
 import type { InstinctModule } from "../../../agent/instinct"
+import { createLogger } from "../../../setup/logger"
 
 interface CommandDeps {
   access: AccessModule
@@ -364,6 +366,7 @@ export class CommandService {
       return { handled: true }
     }
     const user = this.deps.access.getUser(ctx.from) ?? this.deps.access.registerPending(ctx.from)
+    accessLog.info(`denied: ${ctx.from}`)
     if (!user.accessCode) {
       await send(`👋 Привіт! Тебе ще немає у списку доступу. Звернися до власника бота, щоб отримати доступ.`)
     } else {

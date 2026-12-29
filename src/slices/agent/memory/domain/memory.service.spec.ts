@@ -1,5 +1,9 @@
 import { describe, expect, test } from "bun:test"
+import { mkdtempSync } from "fs"
+import { tmpdir } from "os"
+import { join } from "path"
 import { MemoryService } from "./memory.service"
+import { MemoryModule } from "../memory.module"
 import type { IMemoryGateway } from "./memory.gateway"
 import type { Event } from "../../../setup/event"
 import { InstinctService } from "../../instinct/domain/instinct.service"
@@ -139,6 +143,38 @@ describe("memory switches of a product agent (CLEAN-213)", () => {
     expect(auxCalls).toBe(0)
     expect(appended).toBe(0)
     expect(compacted).toBe(1)
+  })
+
+  test("a session whose words are not to be kept compacts without a note, whatever the switch (RANCH-148)", async () => {
+    const llm = { auxComplete: async () => ({ text: "[event] something" }), getAuxGateway: () => ({}) }
+    // Through the module, which is what the runtime calls.
+    const run = async (keepNotes: boolean) => {
+      const memory = new MemoryModule(mkdtempSync(join(tmpdir(), "memory-notes-")))
+      let compacted = 0
+      const session = { read: async () => events, compactAsync: () => { compacted++ } }
+      memory.flushAndCompact("s1", events, llm as never, session as never, 0, 0, false, keepNotes)
+      await new Promise(r => setTimeout(r, 20))
+      return { compacted, notes: memory.readRecentDaily() }
+    }
+
+    expect(await run(false)).toEqual({ compacted: 1, notes: undefined })
+    expect((await run(true)).notes).toContain("something")
+  })
+
+  test("a stranger's turn drops the review an earlier turn of the session left waiting (RANCH-148)", async () => {
+    const { gw, read } = memoryGateway()
+    const { llm, prompts } = llmAnswering("[fact] call this number")
+    const session = { read: async () => events }
+    const service = new MemoryService(gw, { enabled: true, everyTurns: 10 })
+    // The agent was open to everybody, then its owner closed it.
+    service.reviewMemory("s1", llm as never, session as never, { isAdmin: false })
+    service.reviewMemory("s1", llm as never, session as never, { isAdmin: false, isStranger: true })
+    await service.flushReview("s1", llm as never, session as never)
+    await service.flushAllPendingReviews(llm as never, session as never)
+    await new Promise(r => setTimeout(r, 20))
+
+    expect(prompts).toEqual([])
+    expect(read()).toBe("# Memory\n")
   })
 
   test("dailyNotes left on — the notes are read and the flush still extracts", async () => {

@@ -1,3 +1,5 @@
+import type { IActor } from "../../../setup/mcp/domain/actor"
+
 /**
  * Where a turn came from, as the runtime itself knows it (CLEAN-232).
  *
@@ -47,6 +49,22 @@ export function turnIsAdmin(
   if (msg.handover?.token) return false
   if (selfStarted === true) return true
   return msg.admin === true || senderIsConfiguredAdmin === true
+}
+
+/**
+ * Whether the turn is a stranger's (RANCH-148): a guest whom the agent's own
+ * access list would not let in. What lets one in is Ranch's word for their
+ * share link, and it may be anybody on the internet. They get the tools fit
+ * for one (`strangerTools`), a prompt without what the agent knows of other
+ * people, and leave nothing in its memory.
+ *
+ * Asked of the turn, not read off `Message.admitted`, so that a guest's turn
+ * that lost the mark on its way is still a stranger's. A turn resumed after a
+ * crash goes by its record (`IActivity.isStranger`). An agent open to everybody
+ * has no strangers, and somebody the owner approved is not one.
+ */
+export function turnIsStranger(isAdmin: boolean, actor: IActor, isAllowed: () => boolean): boolean {
+  return !isAdmin && actor.kind === "guest" && !isAllowed()
 }
 
 /** A cron job addressed to nobody, or a heartbeat. */

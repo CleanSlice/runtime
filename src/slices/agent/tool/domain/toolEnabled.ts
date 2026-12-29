@@ -20,6 +20,19 @@ export function isMcpTool(name: string): boolean {
 }
 
 /**
+ * The built-in tools of a stranger's turn (RANCH-148, `turnIsStranger`). A
+ * list of what is allowed, so that a new tool is not a stranger's until
+ * somebody decides it is: most built-in tools act with what the whole agent
+ * has, whoever is asking.
+ */
+export const STRANGER_TOOLS: readonly string[] = [...ALWAYS_ENABLED_TOOLS, "web_search", "render_form"]
+
+/** `tools` as a stranger has them. Ranch's own server narrows its tools per caller; another server's are what the owner connected. */
+export function strangerTools(tools: Tool[]): Tool[] {
+  return tools.filter((t) => !t.adminOnly && (isMcpTool(t.name) || STRANGER_TOOLS.includes(t.name)))
+}
+
+/**
  * Removes, in place, every built-in tool the list does not name, and returns
  * the names it removed. In place because the array is the live registry the
  * MCP service later edits; a copy would leave the loop with a stale one.
