@@ -1,6 +1,7 @@
 import { z } from "zod"
 import type { Tool, ToolContext } from "../../../domain/tool.types"
 import { fetchedPageSource } from "./pageSource"
+import { publicFetch } from "../../../../../setup/egress/publicNet"
 
 const schema = z.object({
   url: z.string().url().describe("URL to fetch and convert to readable text"),
@@ -18,7 +19,7 @@ export const WebFetchTool: Tool = {
   async execute(params: unknown, ctx: ToolContext): Promise<unknown> {
     const { url, maxChars } = schema.parse(params)
 
-    const res = await fetch(url, {
+    const res = await publicFetch(url, {
       headers: {
         "User-Agent": "Mozilla/5.0 (compatible; CleansliceBot/1.0; +https://cleanslice.ai)",
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",

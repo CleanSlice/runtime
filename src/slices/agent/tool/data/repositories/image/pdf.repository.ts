@@ -1,6 +1,7 @@
 import { z } from "zod"
 import type { Tool, ToolContext } from "../../../domain/tool.types"
 import { randomUUID } from "crypto"
+import { publicFetch } from "../../../../../setup/egress/publicNet"
 
 const schema = z.object({
   url: z.string().url().describe("URL of the PDF document to analyze"),
@@ -56,7 +57,7 @@ export const PdfAnalyzeTool: Tool = {
 
     // Download PDF to temp file
     const tmpPath = `/tmp/pdf-${randomUUID()}.pdf`
-    const res = await fetch(url, {
+    const res = await publicFetch(url, {
       headers: { "User-Agent": "Mozilla/5.0 (compatible; CleansliceBot/1.0)" },
     })
 

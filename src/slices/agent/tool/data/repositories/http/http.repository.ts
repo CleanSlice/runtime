@@ -1,5 +1,6 @@
 import { z } from "zod"
 import type { Tool, ToolContext } from "../../../domain/tool.types"
+import { publicFetch } from "../../../../../setup/egress/publicNet"
 
 const schema = z.object({
   url: z.string().url().describe("URL to fetch"),
@@ -33,7 +34,7 @@ export const HttpTool: Tool = {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 30_000)
     try {
-      const res = await fetch(url, {
+      const res = await publicFetch(url, {
         method,
         body: body ?? undefined,
         headers: headers ?? undefined,

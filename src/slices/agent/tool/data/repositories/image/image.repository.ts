@@ -1,14 +1,15 @@
 import { z } from "zod"
 import type { Tool, ToolContext } from "../../../domain/tool.types"
+import { publicFetch } from "../../../../../setup/egress/publicNet"
 
 const schema = z.object({
   url: z.string().describe("URL or local file path of the image to analyze"),
   prompt: z.string().optional().default("Describe this image").describe("Prompt to send with the image"),
 })
 
-async function fetchImageAsBase64(url: string): Promise<{ base64: string; mediaType: string }> {
+async function fetchImageAsBase64(url: string, isAdmin = false): Promise<{ base64: string; mediaType: string }> {
   if (url.startsWith("http://") || url.startsWith("https://")) {
-    const res = await fetch(url)
+    const res = await publicFetch(url)
     if (!res.ok) throw new Error(`Failed to fetch image: ${res.status} ${res.statusText}`)
     const contentType = res.headers.get("content-type") ?? "image/jpeg"
     const mediaType = contentType.split(";")[0].trim()
@@ -16,7 +17,8 @@ async function fetchImageAsBase64(url: string): Promise<{ base64: string; mediaT
     const base64 = Buffer.from(buffer).toString("base64")
     return { base64, mediaType }
   } else {
-    // Local file path
+    // Local file path. Like `file`, for an administrator only.
+    if (!isAdmin) throw new Error("Only an administrator can have a local file analyzed. An image sent as a photo is seen without this tool")
     const file = Bun.file(url)
     const buffer = await file.arrayBuffer()
     const base64 = Buffer.from(buffer).toString("base64")
@@ -31,14 +33,14 @@ export const ImageAnalyzeTool: Tool = {
   effect: "read",
   description: "Analyze an image from a URL or local file path using Claude vision",
   schema,
-  async execute(params: unknown, _ctx: ToolContext): Promise<unknown> {
+  async execute(params: unknown, ctx: ToolContext): Promise<unknown> {
     const { url, prompt } = schema.parse(params)
     const oauthToken = process.env.CLAUDE_CODE_OAUTH_TOKEN
     if (!oauthToken) {
       return { error: "CLAUDE_CODE_OAUTH_TOKEN environment variable is not set" }
     }
 
-    const { base64, mediaType } = await fetchImageAsBase64(url)
+    const { base64, mediaType } = await fetchImageAsBase64(url, ctx.isAdmin)
 
     const body = {
       model: "claude-sonnet-4-6",

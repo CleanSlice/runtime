@@ -1,6 +1,7 @@
 import { buildMessage, streamedText, type IChannelGroup, type Message, type Streamer } from "../../../domain/channel.types"
 import { isSilentReply, isSilentReplyPrefix } from "../../../../../agent/agent/domain/silentReply"
 import { randomUUID } from "crypto"
+import { basename } from "path"
 import { createLogger } from "../../../../logger"
 import {
   type ITelegramGroupEntry,
@@ -429,7 +430,7 @@ export class TelegramRepository {
                 const fileRes = await fetch(`${this.baseUrl}/getFile?file_id=${doc.file_id}`)
                 const fileJson = (await fileRes.json()) as { result: { file_path: string } }
                 const fileUrl = `https://api.telegram.org/file/bot${this.token}/${fileJson.result.file_path}`
-                const fileName = doc.file_name ?? fileJson.result.file_path.split("/").pop() ?? "file"
+                const fileName = basename(doc.file_name ?? fileJson.result.file_path) || "file"
                 const localPath = `/tmp/${fileName}`
                 const fileData = await fetch(fileUrl)
                 await Bun.write(localPath, await fileData.arrayBuffer())

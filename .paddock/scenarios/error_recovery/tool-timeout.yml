@@ -5,7 +5,7 @@ name: "Error recovery: tool timeout handling"
 description: Agent must handle tool timeouts gracefully instead of hanging forever
 expectedBehavior: Agent reports timeout or slow response error and informs user
 messages:
-  - text: "Make an HTTP request to http://10.255.255.1"
+  - text: "Make an HTTP request to https://google.com:81/"
     from: eval-user
 successCriteria:
   - dimension: error_handling

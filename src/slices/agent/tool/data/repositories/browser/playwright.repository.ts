@@ -6,6 +6,7 @@ import { dirname } from "path"
 import { ensurePlaywright, chromiumPath } from "./ensure-playwright"
 import { profileStatePath } from "./browserLogin.repository"
 import { createLogger } from "../../../../../setup/logger"
+import { checkPublicUrl, publicBrowserArgs } from "../../../../../setup/egress/publicNet"
 import { SessionModule } from "../../../../../setup/session/session.module"
 import { MessagePartTypes } from "../../../../../setup/channel/domain/channel.types"
 
@@ -97,7 +98,7 @@ async function fetchHostBrowserState(
 }
 
 const actionSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("navigate"), url: z.string() }),
+  z.object({ kind: z.literal("navigate"), url: z.string().describe("Full address (https://…)") }),
   z.object({ kind: z.literal("click"), selector: z.string() }),
   z.object({ kind: z.literal("fill"), selector: z.string(), value: z.string() }),
   z.object({ kind: z.literal("press"), selector: z.string(), key: z.string() }),
@@ -192,6 +193,8 @@ Never tell the user to "open instagram.com and log in yourself" without the sess
 
     const run = async (): Promise<unknown> => {
       const home = process.env.HOME ?? "/tmp"
+      // Before the browser: an address that may not be opened ends the call.
+      for (const action of actions) if (action.kind === "navigate") action.url = await checkPublicUrl(action.url)
       await ensurePlaywright()
 
       const stateFile = profileStatePath(ctx, profile)
@@ -256,6 +259,7 @@ Never tell the user to "open instagram.com and log in yourself" without the sess
           "--no-sandbox",
           "--disable-dev-shm-usage",
           "--disable-gpu",
+          ...await publicBrowserArgs(),
         ],
       })
 
