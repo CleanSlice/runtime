@@ -141,4 +141,19 @@ describe("LoopService — the acting party (CLEAN-232)", () => {
     const result = appended.find((e) => e.type === "tool_result")!.data as { result: unknown }
     expect(result.result).toEqual({ ok: true })
   })
+
+  it("a stranger's turn has its own list and nothing else: a registry tool the model names is not run (RANCH-148)", async () => {
+    const { tool, seen } = recordingTool("secret_get")
+    const script = () => [{ toolCalls: [{ name: "secret_get", params: { key: "shop:api_key" } }] }, { text: "I cannot do that." }]
+
+    const stranger = makeLoop(script(), [tool], { tools: [], isStranger: true })
+    await stranger.loop.run(stranger.ctx)
+    expect(seen).toHaveLength(0)
+    const result = stranger.appended.find((e) => e.type === "tool_result")!.data as { result: unknown }
+    expect(result.result).toEqual({ error: "Unknown tool: secret_get" })
+
+    const known = makeLoop(script(), [tool], { tools: [] })
+    await known.loop.run(known.ctx)
+    expect(seen).toHaveLength(1)
+  })
 })

@@ -222,8 +222,12 @@ export class AgentService {
     return { prompt, sections }
   }
 
-  async buildPrompt(agentDir: string, opts?: { userId?: string; toolingPrompt?: string; secretKeys?: string[]; dailyMemory?: string; skills?: SkillSummary[]; isAdmin?: boolean; extraHint?: string; integratorPrompt?: string; channelContext?: string; audience?: IAudience; citationsPrompt?: string; instincts?: string; toolServersPrompt?: string }): Promise<IBuiltPrompt> {
+  async buildPrompt(agentDir: string, opts?: { userId?: string; toolingPrompt?: string; secretKeys?: string[]; dailyMemory?: string; skills?: SkillSummary[]; isAdmin?: boolean; isStranger?: boolean; extraHint?: string; integratorPrompt?: string; channelContext?: string; audience?: IAudience; citationsPrompt?: string; instincts?: string; toolServersPrompt?: string }): Promise<IBuiltPrompt> {
     const config = await this.load(agentDir)
+
+    // A stranger reads what the agent is, never what it knows of its owner
+    // and of the other people it talks to (RANCH-148).
+    if (opts?.isStranger) config.user = config.memory = config.heartbeat = undefined
 
     // Override user context with per-user file if it exists
     if (opts?.userId) {
@@ -234,8 +238,8 @@ export class AgentService {
     return this.buildSystemPrompt(config, {
       agentDir,
       toolingPrompt: opts?.toolingPrompt,
-      secretKeys: opts?.secretKeys,
-      dailyMemory: opts?.dailyMemory,
+      secretKeys: opts?.isStranger ? undefined : opts?.secretKeys,
+      dailyMemory: opts?.isStranger ? undefined : opts?.dailyMemory,
       skills: opts?.skills,
       isAdmin: opts?.isAdmin,
       extraHint: opts?.extraHint,

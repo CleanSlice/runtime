@@ -268,6 +268,13 @@ export interface Message {
    */
   acting?: IActing
   /**
+   * Ranch let this visitor in: the hub checked their share link for this very
+   * message (RANCH-148), so the access strategy is not asked. It says nothing
+   * of who they are, and their turn is a guest's. Absent on every other
+   * channel, and from a hub older than the change.
+   */
+  admitted?: boolean
+  /**
    * The sender is an administrator of this agent's installation
    * (CLEAN-236): an Owner or Admin console session, as the bridle hub says.
    * Every Owner and Admin used to arrive as `from: "admin"`, which is how
@@ -330,6 +337,8 @@ export function buildMessage(fields: {
   origin?: string
   /** The acting token and the person's role and console (see Message.acting). */
   acting?: IActing
+  /** Ranch let this visitor in (see Message.admitted). */
+  admitted?: boolean
   /** The sender is an administrator (see Message.admin). */
   admin?: boolean
   /** Another agent's question (see Message.handover). */
@@ -371,6 +380,7 @@ export function buildMessage(fields: {
     ...(fields.user?.id ? { user: fields.user } : {}),
     ...(fields.origin ? { origin: fields.origin } : {}),
     ...(fields.acting?.token ? { acting: fields.acting } : {}),
+    ...(fields.admitted === true ? { admitted: true } : {}),
     ...(fields.admin === true ? { admin: true } : {}),
     ...(fields.handover?.token ? { handover: fields.handover } : {}),
     ...(fields.scheduled ? { scheduled: true as const } : {}),

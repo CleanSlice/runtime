@@ -61,6 +61,7 @@ function make(opts: { adminIds?: string[]; allowed?: string[]; pendingCode?: str
     commands: {
       handle: async (ctx: { from: string; text: string; isAdmin?: boolean; admitted?: boolean }) => {
         commands.push({ from: ctx.from, text: ctx.text, isAdmin: ctx.isAdmin, admitted: ctx.admitted })
+        if (ctx.text === "/memory") return { handled: true, passthrough: "What do you remember about me?" }
         return { handled: ctx.text.startsWith("/") }
       },
     } as never,
@@ -183,6 +184,18 @@ describe("BotService.route — everybody else, as before", () => {
     expect(commands).toEqual([{ from: "share-7", text: "/start", isAdmin: false }])
     expect(asked).toEqual([])
   })
+
+  test("a command the model answers is routed like any other question", async () => {
+    const stranger = make()
+    expect(await stranger.bot.route(hub("anon-1", "/memory"), "s")).toEqual({ action: "handled" })
+    expect(stranger.sent[0]!.text).toContain("Access denied")
+
+    const known = make({ allowed: ["share-7"] })
+    expect(await known.bot.route(hub("share-7", "/memory"), "s")).toEqual({
+      action: "passthrough",
+      text: "What do you remember about me?",
+    })
+  })
 })
 
 /**
@@ -239,10 +252,50 @@ describe("BotService.route — a signed-in console person", () => {
     expect(commands).toEqual([{ from: "user-b", text: "/start", isAdmin: false, admitted: true }])
   })
 
-  test("the same message on a share link, with no acting token, is still asked for a code", async () => {
+  test("the same message with neither an acting token nor the hub's word is still asked for a code", async () => {
     const { bot, sent } = make()
 
     expect(await bot.route(hub("share-7", "hello"), "s")).toEqual({ action: "handled" })
     expect(sent[0]!.text).toContain("Access denied")
+  })
+})
+
+/**
+ * A visitor with a share link (RANCH-148). Ranch checks the link before every
+ * message and the hub says so with `admitted`; the visitor was asked for an
+ * access code all the same, though the link says that anyone may chat.
+ */
+describe("gateFor — a visitor Ranch let in", () => {
+  test("is let in like a signed-in person, on the hub's channel only", () => {
+    expect(gateFor({ channel: "bridle", admitted: true }, false)).toBe(GateTypes.Member)
+    expect(gateFor({ channel: "telegram", admitted: true }, false)).toBe(GateTypes.Visitor)
+    expect(gateFor({ admitted: true }, false)).toBe(GateTypes.Visitor)
+  })
+
+  test("a colleague's question stays one", () => {
+    expect(gateFor({ channel: "bridle", admitted: true, handover: { token: "h" } }, false)).toBe(GateTypes.Colleague)
+  })
+})
+
+describe("BotService.route — a visitor with a share link", () => {
+  const visitor = (text: string) => hub("share-7", text, { admitted: true })
+
+  test("starts a task without the access strategy, where they were sent an access code", async () => {
+    const { bot, asked, registered, sent } = make()
+
+    expect(await bot.route(visitor("what are your hours?"), "s")).toEqual({ action: "new-task" })
+    expect(asked).toEqual([])
+    expect(registered).toEqual([])
+    expect(sent).toEqual([])
+  })
+
+  test("approves no access code and runs commands as a non-administrator", async () => {
+    const { bot, approved, commands } = make({ pendingCode: "ABC123" })
+
+    await bot.route(visitor("ABC123"), "s")
+    await bot.route(visitor("/access public"), "s")
+
+    expect(approved).toEqual([])
+    expect(commands.map((c) => [c.isAdmin, c.admitted])).toEqual([[false, true], [false, true]])
   })
 })

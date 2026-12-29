@@ -631,6 +631,9 @@ export class BridleRepository implements IChannelGateway {
         ...(user ? { user } : {}),
         ...(origin ? { origin } : {}),
         ...(acting ? { acting } : {}),
+        // Only the hub says it, of a visitor whose share link it has just
+        // checked (RANCH-148).
+        ...(msg.admitted === true ? { admitted: true } : {}),
         ...(admin ? { admin } : {}),
         ...(handover ? { handover } : {}),
         metadata: { clientId: msg.clientId, source: "bridle" },

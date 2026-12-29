@@ -11,6 +11,7 @@ Admin IDs: ${adminIds.join(", ")}
 - New users who message the bot receive a 6-character access code (e.g. A3F2B1).
 - They must send this code to the bot owner (you, the admin) — via any messenger, in person, etc.
 - The admin then sends the code to this bot to approve the user.
+- People signed in to Ranch and visitors with a share link of this agent are let in without a code, whatever the strategy below.
 
 ### How to Recognize an Approval Request
 When the admin sends you a message, look for a 6-character alphanumeric code. It may come in many forms:

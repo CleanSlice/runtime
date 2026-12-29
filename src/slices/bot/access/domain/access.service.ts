@@ -33,9 +33,7 @@ export class AccessService {
   isAllowed(userId: string): boolean {
     this.gateway.load()
     this.syncStrategyFromDisk()
-    const result = this.strategy.check(userId, this.gateway, this.adminIds)
-    if (!result.allowed) log.info(`denied: ${userId}`)
-    return result.allowed
+    return this.strategy.check(userId, this.gateway, this.adminIds).allowed
   }
 
   registerPending(userId: string): UserRecord {

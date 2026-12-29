@@ -44,11 +44,11 @@ export class MemoryModule {
     this.service.ensureAdminInMemory(adminIds)
   }
 
-  flushAndCompact(sessionId: string, history: Event[], llm: LlmModule, session: SessionModule, compactionThreshold: number, compactionBytesThreshold: number, inFlight = false): void {
-    this.service.flushAndCompact(sessionId, history, llm, session, compactionThreshold, compactionBytesThreshold, inFlight)
+  flushAndCompact(sessionId: string, history: Event[], llm: LlmModule, session: SessionModule, compactionThreshold: number, compactionBytesThreshold: number, inFlight = false, keepNotes = true): void {
+    this.service.flushAndCompact(sessionId, history, llm, session, compactionThreshold, compactionBytesThreshold, inFlight, keepNotes)
   }
 
-  reviewMemory(sessionId: string, llm: LlmModule, session: SessionModule, opts?: { isAdmin?: boolean }): void {
+  reviewMemory(sessionId: string, llm: LlmModule, session: SessionModule, opts?: { isAdmin?: boolean; isStranger?: boolean }): void {
     this.service.reviewMemory(sessionId, llm, session, opts)
   }
 

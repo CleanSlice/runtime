@@ -146,21 +146,22 @@ export class MemoryService {
 
   // ─── Memory flush + compaction ─────────────────────────────────────
 
-  flushAndCompact(sessionId: string, history: Event[], llm: LlmModule, session: SessionModule, compactionThreshold: number, compactionBytesThreshold: number, inFlight = false): void {
-    this.doFlush(sessionId, history, llm, session, compactionThreshold, compactionBytesThreshold, inFlight).catch(err =>
+  /** `keepNotes` false: the session is a stranger's and compacts without telling the others (RANCH-148). */
+  flushAndCompact(sessionId: string, history: Event[], llm: LlmModule, session: SessionModule, compactionThreshold: number, compactionBytesThreshold: number, inFlight = false, keepNotes = true): void {
+    this.doFlush(sessionId, history, llm, session, compactionThreshold, compactionBytesThreshold, inFlight, keepNotes).catch(err =>
       log.error("unhandled", err)
     )
   }
 
-  private async doFlush(sessionId: string, _history: Event[], llm: LlmModule, session: SessionModule, compactionThreshold: number, compactionBytesThreshold: number, inFlight: boolean): Promise<void> {
+  private async doFlush(sessionId: string, _history: Event[], llm: LlmModule, session: SessionModule, compactionThreshold: number, compactionBytesThreshold: number, inFlight: boolean, keepNotes: boolean): Promise<void> {
     const events = await session.read(sessionId)
     // Flush + compact when either the event COUNT or the serialized SIZE is
     // over budget — a few huge tool_results can overflow context long before
     // the count threshold is hit.
     if (events.length <= compactionThreshold && estimateEventsBytes(events) <= compactionBytesThreshold) return
-    if (this.opts.dailyNotes === false) {
+    if (this.opts.dailyNotes === false || !keepNotes) {
       // No extraction, no daily file: the session only compacts (CLEAN-213).
-      log.info(`compacting session ${sessionId} without a memory flush: memory.dailyNotes is off`)
+      log.info(`compacting session ${sessionId} without a memory flush: ${keepNotes ? "memory.dailyNotes is off" : "a stranger's session"}`)
       session.compactAsync(sessionId, llm.getAuxGateway(), { reason: "boundary", inFlight })
       return
     }
@@ -197,9 +198,17 @@ export class MemoryService {
    * background review that promotes durable facts from the conversation into
    * MEMORY.md. Best-effort and fire-and-forget — runs after the response is
    * delivered and never blocks the turn or touches the main prompt cache.
+   *
+   * A stranger's turn (RANCH-148) is never reviewed, and it drops the review
+   * an earlier turn of the session left waiting: a review reads the whole
+   * session, the stranger's words included.
    */
-  reviewMemory(sessionId: string, llm: LlmModule, session: SessionModule, opts: { isAdmin?: boolean } = {}): void {
+  reviewMemory(sessionId: string, llm: LlmModule, session: SessionModule, opts: { isAdmin?: boolean; isStranger?: boolean } = {}): void {
     if (!this.review.enabled || this.review.everyTurns <= 0) return
+    if (opts.isStranger) {
+      this.reviewCounters.delete(sessionId)
+      return
+    }
     // Only an admin's conversation may teach behaviours; a visitor's words
     // yield facts at most (CLEAN-150 FR-016 territory: no escalation by chat).
     if (opts.isAdmin !== undefined) this.adminSessions.set(sessionId, opts.isAdmin)

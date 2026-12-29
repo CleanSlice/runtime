@@ -112,6 +112,8 @@ export interface ILoopContext {
   reloadSkills: () => Promise<void>
   access?: AccessModule
   isAdmin: boolean
+  /** The turn is a stranger's (RANCH-148, `turnIsStranger`): `tools` is all there is for it. */
+  isStranger?: boolean
   /**
    * Live channel registry — passed through to tools so channel_* tools can
    * mutate the agent's own connections (e.g. configure Telegram in-chat).

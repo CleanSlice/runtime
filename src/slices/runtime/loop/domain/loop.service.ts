@@ -566,8 +566,10 @@ export class LoopService {
       this.deps.activity.updateStep(`tool_call: ${call.name}`)
 
       // The turn's own list first: a tool Ranch lists for this person alone
-      // (CLEAN-232) is in it without being in the shared registry.
-      const tool = ctx.tools.find(t => t.name === call.name) ?? this.deps.tools.find(t => t.name === call.name)
+      // (CLEAN-232) is in it without being in the shared registry. A
+      // stranger's list is the whole of what they have (RANCH-148).
+      const tool = ctx.tools.find(t => t.name === call.name)
+        ?? (ctx.isStranger ? undefined : this.deps.tools.find(t => t.name === call.name))
       if (!tool) rlog.warn(`unknown tool: ${call.name}`)
 
       // Visitor-facing step: the tool's safe label extract (or its humanized
