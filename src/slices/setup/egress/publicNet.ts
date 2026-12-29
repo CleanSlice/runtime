@@ -1,8 +1,6 @@
 import dns from "node:dns/promises"
-import { createServer, request } from "node:http"
-import { BlockList, connect, isIP, isIPv6, type AddressInfo, type Socket } from "node:net"
+import { BlockList, connect, createServer, isIP, isIPv6, type AddressInfo, type Socket } from "node:net"
 import os from "node:os"
-import { pipeline } from "node:stream"
 
 /**
  * The addresses a tool may open for a model (RANCH-144): http and https on
@@ -98,59 +96,86 @@ async function open(hostname: string, port: number): Promise<Socket> {
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
+/** What a connection asks for: the first line, the other headers as they came, and what followed them. */
+interface IRequestHead {
+  method: string
+  target: string
+  headers: string[]
+  rest: Buffer
+}
+
+function readHead(client: Socket): Promise<IRequestHead> {
+  return new Promise((resolve) => {
+    let got = Buffer.alloc(0)
+    client.on("data", function read(chunk: Buffer) {
+      got = Buffer.concat([got, chunk])
+      const end = got.indexOf("\r\n\r\n")
+      if (end < 0) return void (got.length > 256 * 1024 && client.destroy())
+      client.off("data", read)
+      client.pause()
+      const [line = "", ...headers] = got.toString("latin1", 0, end).split("\r\n")
+      const [method = "", target = ""] = line.split(" ")
+      resolve({ method, target, headers, rest: got.subarray(end + 4) })
+    })
+  })
+}
+
+/** How many bytes of a body belong to this request. A chunked body does not say. */
+function bodyLength(headers: string[]): number {
+  if (headers.some((h) => /^transfer-encoding:/i.test(h))) return Infinity
+  return Number(headers.find((h) => /^content-length:/i.test(h))?.split(":")[1] ?? 0)
+}
+
+/**
+ * One request of one connection. The proxy reads its head, checks where it
+ * goes and passes everything after that on as it comes: what a server
+ * answers is for `fetch` and the browser to make sense of, as it would be
+ * without a proxy.
+ */
+async function serve(client: Socket): Promise<void> {
+  let server: Socket | undefined
+  client.on("error", () => client.destroy())
+  client.on("close", () => server?.destroy())
+  const { method, target, headers, rest } = await readHead(client)
+  const tunnel = method === "CONNECT"
+  try {
+    const url = new URL(tunnel ? `http://${target}` : target)
+    if (url.protocol !== "http:") throw new NotPublicError(url.protocol)
+    // The target of a tunnel always names its port; the parser drops it when it is 80.
+    server = await open(url.hostname, Number(url.port || 80))
+    if (client.destroyed) return void server.destroy()
+    if (tunnel) client.write("HTTP/1.1 200 Connection Established\r\n\r\n")
+    else {
+      const passed = headers.filter((h) => !/^(proxy-[^:]*|connection|keep-alive):/i.test(h))
+      server.write([`${method} ${url.pathname}${url.search} HTTP/1.1`, ...passed, "connection: close", "", ""].join("\r\n"), "latin1")
+    }
+  } catch (err) {
+    const why = messageOf(err).replace(/[^ -~]/g, " ")
+    // The reason of a refused tunnel is read off its status line. A site that is down gets no page from us: it would look like one that answered.
+    if (tunnel) client.end(`HTTP/1.1 ${err instanceof NotPublicError ? 403 : 502} ${why}\r\ncontent-length: 0\r\n\r\n`)
+    else if (err instanceof NotPublicError) client.end(`HTTP/1.1 403 Forbidden\r\ncontent-type: text/plain\r\nconnection: close\r\ncontent-length: ${why.length}\r\n\r\n${why}`)
+    else client.destroy()
+    return void client.resume()
+  }
+  const to = server
+  let left = tunnel ? Infinity : bodyLength(headers)
+  const pass = (chunk: Buffer) => {
+    // A second request on this connection may be for another host, and this one is connected already.
+    if ((left -= chunk.length) < 0) client.destroy()
+    // To a server that is gone nothing is written, but the client is read to its end.
+    else if (!to.destroyed && !to.write(chunk)) client.pause()
+  }
+  client.on("data", pass)
+  to.on("drain", () => client.resume())
+  to.pipe(client)
+  // Not destroy: the end of a large answer may still be on its way. And read on, or the client's end is never seen.
+  to.on("close", () => { client.end(); client.resume() })
+  if (rest.length) pass(rest)
+  client.resume()
+}
+
 async function startProxy(): Promise<string> {
-  const server = createServer(async (req, res) => {
-    // Without a page of our own, so that a site that is down does not look like one that answered.
-    const giveUp = () => res.socket?.destroy()
-    let left = false
-    res.on("close", () => { left = true })
-    try {
-      const url = new URL(req.url ?? "")
-      if (url.protocol !== "http:") throw new NotPublicError(url.protocol)
-      const socket = await open(url.hostname, Number(url.port || 80))
-      if (left) return void socket.destroy()
-      res.on("close", () => socket.destroy())
-      const headers = Object.fromEntries(Object.entries(req.headers).filter(([name]) => !name.startsWith("proxy-")))
-      const upstream = request(
-        { method: req.method, path: url.pathname + url.search, headers: { ...headers, connection: "close" }, createConnection: () => socket },
-        (answer) => {
-          try {
-            res.writeHead(answer.statusCode ?? 502, answer.headers)
-          } catch {
-            // A status or a header no server may send. Thrown from here it would end the process.
-            return giveUp()
-          }
-          // Passes a broken answer on as a broken one; `pipe` would leave the reader waiting.
-          pipeline(answer, res, () => {})
-        },
-      )
-      // Once the answer has begun this is about bytes after its end.
-      upstream.on("error", () => { if (!res.headersSent) giveUp() })
-      req.pipe(upstream)
-    } catch (err) {
-      if (!(err instanceof NotPublicError)) return giveUp()
-      res.writeHead(403, { "content-type": "text/plain" })
-      res.end(err.message)
-    }
-  })
-  server.on("connect", async (req, client: Socket, head: Buffer) => {
-    client.on("error", () => client.destroy())
-    try {
-      const url = new URL(`http://${req.url}`)
-      // The target always names its port; the parser drops it when it is 80.
-      const socket = await open(url.hostname, Number(url.port || 80))
-      client.write("HTTP/1.1 200 Connection Established\r\n\r\n")
-      if (head.length) socket.write(head)
-      socket.pipe(client)
-      client.pipe(socket)
-      // Not destroy: the end of a large answer may still be on its way to the client.
-      socket.on("close", () => client.end())
-      client.on("close", () => socket.destroy())
-    } catch (err) {
-      // The reason goes into the status line, the one part of a refused tunnel its caller shows.
-      client.end(`HTTP/1.1 ${err instanceof NotPublicError ? 403 : 502} ${messageOf(err).replace(/[^ -~]/g, " ")}\r\ncontent-length: 0\r\n\r\n`)
-    }
-  })
+  const server = createServer((client) => void serve(client))
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject)
     server.listen(0, "127.0.0.1", resolve)
@@ -160,7 +185,7 @@ async function startProxy(): Promise<string> {
 }
 
 let proxy: Promise<string> | undefined
-const proxyUrl = () => (proxy ??= startProxy())
+const proxyUrl = () => (proxy ??= startProxy().catch((err) => { proxy = undefined; throw err }))
 
 /** `fetch` for an address a model gave: only public ones, redirects included. */
 export async function publicFetch(url: string, init: RequestInit = {}): Promise<Response> {
@@ -173,7 +198,8 @@ export async function publicFetch(url: string, init: RequestInit = {}): Promise<
   const { NO_PROXY, no_proxy } = process.env
   process.env.NO_PROXY = process.env.no_proxy = ""
   try {
-    return fetch(address, { ...init, headers, proxy: through })
+    // Bun would send the next request, to another host, over the same connection.
+    return fetch(address, { ...init, headers, proxy: through, keepalive: false })
   } finally {
     for (const [name, value] of Object.entries({ NO_PROXY, no_proxy })) {
       if (value === undefined) delete process.env[name]

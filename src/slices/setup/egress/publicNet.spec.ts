@@ -90,6 +90,11 @@ describe("publicFetch", () => {
     })
     expect(await (await publicFetch(`${OUTSIDE}/gzip`)).text()).toBe("packed")
     expect((await (await publicFetch(`${OUTSIDE}/big`)).text()).length).toBe(3_000_000)
+    const large = "x".repeat(3_000_000)
+    expect((await (await publicFetch(`${OUTSIDE}/x`, { method: "POST", body: large })).json()).body.length).toBe(3_000_000)
+    // A body of unknown length goes in chunks.
+    const stream = new Response("in chunks").body!.pipeThrough(new TransformStream())
+    expect((await (await publicFetch(`${OUTSIDE}/x`, { method: "POST", body: stream })).json()).body).toBe("in chunks")
     expect((await publicFetch(`${OUTSIDE}/cookies`)).headers.getSetCookie()).toEqual(["a=1", "b=2"])
   })
 
@@ -152,27 +157,30 @@ describe("publicFetch", () => {
     await answering("", (url) => expect(publicFetch(url)).rejects.toThrow())
   }, 3000)
 
-  test("an answer that breaks off is an error, not an empty page or a hang", async () => {
-    for (const answer of [
-      "HTTP/1.1 200 OK\r\ncontent-length: 1000\r\n\r\nhalf",
-      "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n4\r\nhalf\r\n",
-    ]) await answering(answer, (url) => expect(publicFetch(url).then((res) => res.text())).rejects.toThrow())
-  }, 3000)
-
-  test("an answer nobody may send ends that request and nothing else", async () => {
-    for (const answer of ["HTTP/1.1 200 OK\r\ntrailer: Expires\r\ncontent-length: 4\r\n\r\npage", "HTTP/1.1 099 Odd\r\ncontent-length: 0\r\n\r\n"]) {
-      await answering(answer, (url) => expect(publicFetch(url)).rejects.toThrow())
+  test("whatever a server answers reads as it does without the proxy", async () => {
+    const page = (head: string, body = "page") => `HTTP/1.1 ${head}\r\n\r\n${body}`
+    const read = (res: Promise<Response>) => res.then(async (r) => [r.status, r.statusText, await r.text()], () => "error").catch(() => "broke off")
+    for (const [answer, method] of [
+      [page("200 OK\r\ncontent-length: 4")], [page("200 OK")], [page("404 No Such Bakery\r\ncontent-length: 4")], [page("103 Early Hints", page("200 OK\r\ncontent-length: 4"))],
+      // Breaks off.
+      [page("200 OK\r\ncontent-length: 1000")], [page("200 OK\r\ntransfer-encoding: chunked", "4\r\npage\r\n")], [""],
+      // Bytes after its end.
+      [page("200 OK\r\ncontent-length: 4", "page and more")], [page("404 Not Found\r\ncontent-length: 4"), "HEAD"], [page("204 No Content")], [page("304 Not Modified")],
+      // Odd.
+      [page("200 OK\r\ntrailer: Expires\r\ncontent-length: 4")], [page("099 Odd\r\ncontent-length: 4")], [page("101 Switching Protocols\r\nupgrade: x\r\nconnection: upgrade")],
+      [page("200 OK\r\ntransfer-encoding: identity")], [page(`200 OK\r\nx-long: ${"x".repeat(20_000)}\r\ncontent-length: 4`)], ["HTTP/1.1 200 OK\ncontent-length: 4\n\npage"], ["not http at all"],
+    ] as const) {
+      await answering(answer, async (url) => {
+        const direct = await read(fetch(url, { method, keepalive: false }))
+        expect([answer.slice(0, 60), await read(publicFetch(url, { method }))]).toEqual([answer.slice(0, 60), direct])
+      })
     }
-  }, 3000)
+  }, 10_000)
 
-  test("bytes after the end of an answer do not change the answer", async () => {
-    await answering("HTTP/1.1 200 OK\r\ncontent-length: 4\r\n\r\npage and more", async (url) => {
-      expect(await (await publicFetch(url)).text()).toBe("page")
-    })
-    await answering("HTTP/1.1 404 Not Found\r\ncontent-length: 4\r\n\r\npage", async (url) => {
-      expect((await publicFetch(url, { method: "HEAD" })).status).toBe(404)
-    })
-  }, 3000)
+  test("a header no request may have does not end the process", async () => {
+    await publicFetch(`${OUTSIDE}/x`, { headers: { trailer: "Expires", "transfer-encoding": "x", connection: "upgrade", upgrade: "x" } }).catch(() => {})
+    expect((await publicFetch(`${OUTSIDE}/x`)).status).toBe(200)
+  })
 
   test("a reader that leaves early leaves no connection behind", async () => {
     const open = new Set<Socket>()
@@ -190,9 +198,10 @@ describe("publicFetch", () => {
 
 describe("publicBrowserArgs", () => {
   /** What the proxy answers to `CONNECT`, which is how a browser asks for https and web sockets. */
-  const tunnel = async (target: string) => {
+  const tunnel = async (target: string, allowHalfOpen = false) => {
     const [server] = await publicBrowserArgs()
-    const socket = connect(Number(server!.split(":").at(-1)), "127.0.0.1")
+    const socket = connect({ port: Number(server!.split(":").at(-1)), host: "127.0.0.1", allowHalfOpen })
+    socket.on("error", () => {})
     socket.write(`CONNECT ${target} HTTP/1.1\r\nhost: ${target}\r\n\r\n`)
     const answer = await new Promise<string>((resolve) => socket.once("data", (d) => resolve(d.toString())))
     return { socket, status: Number(answer.split(" ")[1]), answer }
@@ -213,6 +222,42 @@ describe("publicBrowserArgs", () => {
     expect(await new Promise<string>((resolve) => { socket.on("connect", () => resolve("open")); socket.on("error", () => resolve("closed")) })).toBe("closed")
     socket.destroy()
   })
+
+  test("carries one request on one connection: the next may be for another host", async () => {
+    const asked: string[] = []
+    const keeping = createServer((socket) => { socket.on("error", () => {}); socket.on("data", (d) => { asked.push(d.toString()); socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok") }) })
+    await new Promise<void>((resolve) => keeping.listen(0, "127.0.0.1", resolve))
+    const [server] = await publicBrowserArgs()
+    const socket = connect(Number(server!.split(":").at(-1)), "127.0.0.1")
+    const host = `localhost:${(keeping.address() as AddressInfo).port}`
+    socket.write(`POST http://${host}/1 HTTP/1.1\r\nhost: ${host}\r\nproxy-connection: keep-alive\r\ncontent-length: 2\r\n\r\nab`)
+    await new Promise((resolve) => socket.once("data", resolve))
+    socket.write("GET http://other.example/2 HTTP/1.1\r\nhost: other.example\r\ncookie: a=1\r\n\r\n")
+    await new Promise((resolve) => socket.once("close", resolve))
+    expect(asked).toEqual([`POST /1 HTTP/1.1\r\nhost: ${host}\r\ncontent-length: 2\r\nconnection: close\r\n\r\nab`])
+    for (let i = 0; i < 3; i++) expect((await publicFetch(`http://${host}/`, { method: "POST", body: "ab" })).status).toBe(200)
+    expect(asked.length).toBe(4)
+    keeping.close()
+  }, 3000)
+
+  test("a tunnel ends on both sides, whichever side leaves", async () => {
+    let atServer: Promise<unknown> | undefined
+    const listening = createServer((socket) => { socket.resume(); socket.on("error", () => {}); atServer = new Promise((resolve) => socket.on("close", resolve)); socket.once("data", (d) => { if (String(d).startsWith("bye")) socket.destroy() }) })
+    await new Promise<void>((resolve) => listening.listen(0, "127.0.0.1", resolve))
+    const target = `localhost:${(listening.address() as AddressInfo).port}`
+    const leaving = await tunnel(target)
+    leaving.socket.destroy()
+    await atServer
+    // The server hangs up in the middle of an upload, or was never asked: the rest is still read, or this side would never get to its end.
+    for (const where of [target, "10.0.0.1:443"]) {
+      const { socket } = await tunnel(where, true)
+      socket.write("bye")
+      for (let i = 0; i < 50; i++) { socket.write(Buffer.alloc(100_000)); await Bun.sleep(1) }
+      await new Promise<void>((resolve) => socket.end(() => resolve()))
+      socket.destroy()
+    }
+    listening.close()
+  }, 3000)
 
   test("a tunnel to port 80 goes to port 80", async () => {
     spyOn(dns, "lookup").mockResolvedValue([{ address: "127.0.0.9", family: 4 }] as never)
