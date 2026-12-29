@@ -25,7 +25,7 @@ When a task fits a tool below, **call it directly**. Do not describe what you wo
 
 | Tool | Use it when |
 |---|---|
-| `http` | Make an arbitrary HTTP request and return the raw response. Use for API calls, webhooks, REST endpoints. |
+| `http` | Make an arbitrary HTTP request and return the raw response. Use for API calls, webhooks, REST endpoints. Like `web_fetch` and the browser tools, it opens public addresses only. |
 | `web_fetch` | Fetch a URL and return cleaned readable text (markdown-style). **Prefer this over `browser` for articles, docs, blog posts** — no JS execution, faster, cheaper. |
 | `web_search` | Search the web via Brave Search. Use when you need to discover URLs or facts, not when you already have a URL. |
 | `browser` | Fetch a web page and extract its text content. Use for pages that need JS rendering or scraping where `web_fetch` falls short. |
@@ -36,7 +36,7 @@ When a task fits a tool below, **call it directly**. Do not describe what you wo
 
 | Tool | Use it when |
 |---|---|
-| `image_analyze` | Analyze an image (URL or local file) using Claude vision. Returns a description / answers a question about it. |
+| `image_analyze` | Analyze an image (URL, or a local file for an administrator) using Claude vision. Returns a description / answers a question about it. |
 | `pdf_analyze` | Analyze a PDF document from a URL. Extracts text and answers questions about it. |
 
 ## Messaging

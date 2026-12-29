@@ -4,11 +4,12 @@ import { randomUUID } from "crypto"
 import { ensurePlaywright, chromiumPath } from "./ensure-playwright"
 import { MessagePartTypes } from "../../../../../setup/channel/domain/channel.types"
 import { createLogger } from "../../../../../setup/logger"
+import { checkPublicUrl, publicBrowserArgs } from "../../../../../setup/egress/publicNet"
 
 const log = createLogger("browser_screenshot")
 
 const schema = z.object({
-  url: z.string().describe("URL to take a screenshot of"),
+  url: z.string().describe("Full address (https://…) to take a screenshot of"),
   fullPage: z
     .boolean()
     .optional()
@@ -31,6 +32,7 @@ export const BrowserScreenshotTool: Tool = {
   schema,
   async execute(params: unknown, ctx: ToolContext): Promise<unknown> {
     const { url, fullPage, width } = schema.parse(params)
+    const address = await checkPublicUrl(url)
 
     const home = process.env.HOME ?? "/home/agent"
     const filename = `screenshot-${randomUUID()}.png`
@@ -47,7 +49,7 @@ export const BrowserScreenshotTool: Tool = {
     const browser = await chromium.launch({
       headless: true,
       executablePath: chromiumPath(),
-      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+      args: ["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu", ...await publicBrowserArgs()],
     })
     try {
       const page = await browser.newPage({ viewport: { width: width ?? 1280, height: 900 } })
@@ -56,7 +58,7 @@ export const BrowserScreenshotTool: Tool = {
       // websockets and long-polling that never let the network go idle —
       // `networkidle` always hits the 30s timeout there. DCL fires as soon
       // as the HTML is parsed, which is what we want for a screenshot.
-      await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 })
+      await page.goto(address, { waitUntil: "domcontentloaded", timeout: 30000 })
       // Give the page a beat to paint above-the-fold content.
       await page.waitForTimeout(1500)
       await page.screenshot({ path: outPath, fullPage: fullPage === true })

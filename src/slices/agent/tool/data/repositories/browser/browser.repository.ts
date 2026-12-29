@@ -1,9 +1,10 @@
 import { z } from "zod"
 import type { Tool, ToolContext } from "../../../domain/tool.types"
 import { fetchedPageSource } from "../websearch/pageSource"
+import { checkPublicUrl, publicBrowserArgs } from "../../../../../setup/egress/publicNet"
 
 const schema = z.object({
-  url: z.string().describe("URL to fetch and extract text from"),
+  url: z.string().describe("Full address (https://…) to fetch and extract text from"),
   selector: z.string().optional().describe("Optional CSS selector to extract specific element"),
 })
 
@@ -18,13 +19,16 @@ export const BrowserTool: Tool = {
   async execute(params: unknown, ctx: ToolContext): Promise<unknown> {
     const { url, selector } = schema.parse(params)
 
+    const address = await checkPublicUrl(url)
+
     const proc = Bun.spawn([
       "chromium-browser",
       "--headless",
       "--no-sandbox",
       "--disable-gpu",
+      ...await publicBrowserArgs(),
       "--dump-dom",
-      url,
+      address,
     ], {
       stdout: "pipe",
       stderr: "pipe",
