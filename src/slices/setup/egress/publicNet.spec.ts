@@ -24,7 +24,7 @@ const outside = Bun.serve({
     if (path === "/big") return new Response("x".repeat(3_000_000))
     if (path === "/cookies") return new Response("ok", { headers: [["set-cookie", "a=1"], ["set-cookie", "b=2"]] })
     return Response.json({
-      method: req.method, path: path + new URL(req.url).search, body: await req.text(),
+      method: req.method, path: req.url.slice(new URL(req.url).origin.length), body: await req.text(),
       auth: req.headers.get("authorization"), host: req.headers.get("host"), proxy: req.headers.get("proxy-connection"),
     })
   },
@@ -88,6 +88,7 @@ describe("publicFetch", () => {
     expect(await res.json()).toEqual({
       method: "POST", path: "/order?id=1", body: "a=1", auth: "Bearer t", host: `localhost:${outside.port}`, proxy: null,
     })
+    expect((await (await publicFetch(`${OUTSIDE}/order?`)).json()).path).toBe("/order?")
     expect(await (await publicFetch(`${OUTSIDE}/gzip`)).text()).toBe("packed")
     expect((await (await publicFetch(`${OUTSIDE}/big`)).text()).length).toBe(3_000_000)
     const large = "x".repeat(3_000_000)
@@ -258,6 +259,30 @@ describe("publicBrowserArgs", () => {
     }
     listening.close()
   }, 3000)
+
+  test("waits for a server that reads late, and not forever for one that never does", async () => {
+    let got = 0
+    const taken: Socket[] = []
+    const late = createServer({ pauseOnConnect: true }, (socket) => { taken.push(socket); socket.on("error", () => {}); socket.on("data", (d) => { got += d.length }); socket.pause() })
+    await new Promise<void>((resolve) => late.listen(0, "127.0.0.1", resolve))
+    const target = `localhost:${(late.address() as AddressInfo).port}`
+    const patient = await tunnel(target)
+    patient.socket.end(Buffer.alloc(20_000_000))
+    await Bun.sleep(200)
+    expect(got).toBe(0)
+    taken[0]!.resume()
+    await new Promise((resolve) => taken[0]!.on("close", resolve))
+    expect(got).toBe(20_000_000)
+
+    const wait = globalThis.setTimeout
+    spyOn(globalThis, "setTimeout").mockImplementation(((run: () => void, ms: number) => wait(run, ms === 30_000 ? 50 : ms)) as never)
+    const stuck = await tunnel(target)
+    const ended = new Promise((resolve) => stuck.socket.on("close", resolve))
+    stuck.socket.write(Buffer.alloc(20_000_000))
+    await ended
+    taken[1]!.destroy()
+    late.close()
+  }, 5000)
 
   test("a tunnel to port 80 goes to port 80", async () => {
     spyOn(dns, "lookup").mockResolvedValue([{ address: "127.0.0.9", family: 4 }] as never)

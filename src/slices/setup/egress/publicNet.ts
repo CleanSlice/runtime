@@ -147,7 +147,9 @@ async function serve(client: Socket): Promise<void> {
     if (tunnel) client.write("HTTP/1.1 200 Connection Established\r\n\r\n")
     else {
       const passed = headers.filter((h) => !/^(proxy-[^:]*|connection|keep-alive):/i.test(h))
-      server.write([`${method} ${url.pathname}${url.search} HTTP/1.1`, ...passed, "connection: close", "", ""].join("\r\n"), "latin1")
+      // As it was written: the parser drops the ? of an empty query.
+      const path = target.replace(/^http:\/\/[^/]*/i, "") || "/"
+      server.write([`${method} ${path} HTTP/1.1`, ...passed, "connection: close", "", ""].join("\r\n"), "latin1")
     }
   } catch (err) {
     const why = messageOf(err).replace(/[^ -~]/g, " ")
@@ -159,17 +161,23 @@ async function serve(client: Socket): Promise<void> {
   }
   const to = server
   let left = tunnel ? Infinity : bodyLength(headers)
+  let stalled: ReturnType<typeof setTimeout> | undefined
   const pass = (chunk: Buffer) => {
     // A second request on this connection may be for another host, and this one is connected already.
     if ((left -= chunk.length) < 0) client.destroy()
     // To a server that is gone nothing is written, but the client is read to its end.
-    else if (!to.destroyed && !to.write(chunk)) client.pause()
+    else if (!to.destroyed && !to.write(chunk)) {
+      client.pause()
+      // A paused client is not seen leaving, and a server that never reads would keep both sockets.
+      clearTimeout(stalled)
+      stalled = setTimeout(() => to.destroy(), 30_000)
+    }
   }
   client.on("data", pass)
-  to.on("drain", () => client.resume())
+  to.on("drain", () => { clearTimeout(stalled); client.resume() })
   to.pipe(client)
   // Not destroy: the end of a large answer may still be on its way. And read on, or the client's end is never seen.
-  to.on("close", () => { client.end(); client.resume() })
+  to.on("close", () => { clearTimeout(stalled); client.end(); client.resume() })
   if (rest.length) pass(rest)
   client.resume()
 }
