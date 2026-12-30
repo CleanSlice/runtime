@@ -2,7 +2,6 @@ import { z } from "zod"
 import type { Tool, ToolContext } from "../../../domain/tool.types"
 import type { ISource } from "../../../../../runtime/loop/domain/loop.types"
 
-const BRAVE_API_KEY = "BSAarJNjvrP0D-pDvRDZ664hhl1Bp0u"
 const BRAVE_SEARCH_URL = "https://api.search.brave.com/res/v1/web/search"
 
 const schema = z.object({
@@ -39,11 +38,13 @@ export const WebSearchTool: Tool = {
   },
   async execute(params: unknown, _ctx: ToolContext): Promise<unknown> {
     const { query, count } = schema.parse(params)
+    const key = process.env.BRAVE_API_KEY
+    if (!key) return { error: "Web search is not set up on this installation: an administrator has to add a Brave Search API key" }
     const url = `${BRAVE_SEARCH_URL}?q=${encodeURIComponent(query)}&count=${count}`
     const res = await fetch(url, {
       headers: {
         "Accept": "application/json",
-        "X-Subscription-Token": BRAVE_API_KEY,
+        "X-Subscription-Token": key,
       },
     })
     if (!res.ok) {
