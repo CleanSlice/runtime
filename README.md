@@ -47,6 +47,7 @@ Fill in the required values:
 | `SLACK_BOT_TOKEN` | no | Slack bot token |
 | `SLACK_APP_TOKEN` | no | Slack app token |
 | `SECRET_PROVIDER` | no | `file` (dev) or `aws` (prod) |
+| `BRAVE_API_KEY` | no | Brave Search API key for `web_search`. Without it the tool answers that web search is not set up. |
 | `TOOL_INTERNAL_HOSTS` | no | Comma-separated host names on your own network that `http`, `web_fetch` and the browser tools may open. Without it they open public addresses only. In multi-agent mode one list serves all agents of the process: set it in the shared environment, not in an agent's `env`. |
 | `CLEANSLICE_AGENT_DIR` | no | Override default `.agent` directory |
 
