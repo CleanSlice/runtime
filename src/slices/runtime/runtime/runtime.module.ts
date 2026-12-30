@@ -28,6 +28,8 @@ import { InstinctModule } from "../../agent/instinct"
 import { BotService } from "../../bot/bot/domain/bot.service"
 import { RuntimeService } from "./domain/runtime.service"
 import { clearBridleSession } from "./domain/sessionClear"
+import { channelsWereSaved, startChannels } from "./domain/channelsSaved"
+import { textForLog } from "../../bot/access/domain/accessCode"
 import { createLogger } from "../../setup/logger"
 import { pruneDisabledTools } from "../../agent/tool/domain/toolEnabled"
 import type { IActor } from "../../setup/mcp/domain/actor"
@@ -273,6 +275,12 @@ export class AgentRuntime {
     this.channel.onBridleSessionClear((channel) => {
       clearBridleSession({ tasks, router, session: this.session }, channel)
     })
+
+    // Ranch saved this agent's channels from a console (RANCH-128): the
+    // channel folder is read again from storage, where there is one.
+    this.channel.onBridleChannelsSaved(() => {
+      void channelsWereSaved({ channel: this.channel, access }, this.s3sync)
+    })
   }
 
   /**
@@ -352,7 +360,7 @@ export class AgentRuntime {
     }
 
     const { isInternal, selfStarted } = turnFlags(origin, msg)
-    if (!isInternal) msgLog.info(`from=${msg.from} ch=${msg.channel} "${msg.text.slice(0, 60)}"`)
+    if (!isInternal) msgLog.info(`from=${msg.from} ch=${msg.channel} "${textForLog(msg.text, 60)}"`)
 
     const sessionId = this.session.getOrCreate(msg.channel, msg.from).id
 
@@ -476,7 +484,9 @@ export class AgentRuntime {
     } catch (err) {
       s3Log.warn(`channel reconcile after pull failed — starting with boot-time channel set. Error: ${(err as Error).message}`)
     }
-    await this.channel.start()
+    // Before any channel delivers a message, the people a disconnect from a
+    // console forgot are dropped (RANCH-128).
+    await startChannels({ channel: this.channel, access: this.access })
   }
 
   /**

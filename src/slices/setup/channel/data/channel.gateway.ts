@@ -1,5 +1,5 @@
 import type { IChannelGateway } from "../domain/channel.gateway"
-import type { ChannelConfig, IChannelGroup, IThinkingStep, Message, MessagePart, Streamer } from "../domain/channel.types"
+import type { ChannelConfig, IChannelGroup, IMessengerAnswer, IMessengerQuestion, IThinkingStep, Message, MessagePart, Streamer } from "../domain/channel.types"
 import { streamedText } from "../domain/channel.types"
 import type { ISource } from "../../../runtime/loop/domain/loop.types"
 import { isSilentReply } from "../../../agent/agent/domain/silentReply"
@@ -7,7 +7,7 @@ import type { SessionActivity } from "../../../agent/session/domain/activity"
 import type { IJobFailure } from "../../../runtime/runtime/domain/cronTurn"
 import { TelegramRepository } from "./repositories/telegram/telegram.repository"
 import { SlackRepository } from "./repositories/slack/slack.repository"
-import { BridleRepository, type BridleSyncHandler, type BridleSessionClearHandler, type BridleMcpConnectedHandler, type BridleBrowserStateHandler, type IBridleDebugPayload } from "./repositories/bridle/bridle.repository"
+import { BridleRepository, type BridleSyncHandler, type BridleSessionClearHandler, type BridleMcpConnectedHandler, type BridleBrowserStateHandler, type BridleChannelsSavedHandler, type IBridleDebugPayload } from "./repositories/bridle/bridle.repository"
 
 export class ChannelGateway implements IChannelGateway {
   readonly name: string
@@ -132,6 +132,27 @@ export class ChannelGateway implements IChannelGateway {
     if (this.repository instanceof BridleRepository) {
       this.repository.onBrowserState(handler)
     }
+  }
+
+  /** Register a channels_saved handler — only effective when this is a bridle channel. */
+  onChannelsSaved(handler: BridleChannelsSavedHandler): void {
+    if (this.repository instanceof BridleRepository) {
+      this.repository.onChannelsSaved(handler)
+    }
+  }
+
+  /** Whether the hub said it answers `messenger_message` — false unless this is a bridle channel. */
+  answersMessenger(): boolean {
+    return this.repository instanceof BridleRepository
+      ? this.repository.answersMessenger()
+      : false
+  }
+
+  /** Ask the hub about a messenger message — a refusal unless this is a bridle channel. */
+  askMessenger(question: IMessengerQuestion): Promise<IMessengerAnswer> {
+    return this.repository instanceof BridleRepository
+      ? this.repository.askMessenger(question)
+      : Promise.resolve({ admitted: false })
   }
 
   /** Emit a debug snapshot — only effective when this is a bridle channel. */

@@ -2,7 +2,6 @@ import type { ICommandContext, ICommandResult } from "./command.types"
 import type { AccessModule } from "../../access/access.module"
 import type { StrategyName } from "../../access/domain/access.types"
 
-const accessLog = createLogger("access")
 const VALID_STRATEGIES: StrategyName[] = ["open", "public", "allowlist", "code", "approval"]
 import type { SkillModule } from "../../../agent/skill/skill.module"
 import type { VoiceModule } from "../../voice/voice.module"
@@ -12,7 +11,6 @@ import type { MemoryModule } from "../../../agent/memory/memory.module"
 import type { LlmModule } from "../../../setup/llm/llm.module"
 import type { IPromptBreakdown } from "../../../agent/agent/agent.module"
 import type { InstinctModule } from "../../../agent/instinct"
-import { createLogger } from "../../../setup/logger"
 
 interface CommandDeps {
   access: AccessModule
@@ -132,7 +130,7 @@ export class CommandService {
 
     // /start
     if (text === "/start") {
-      return this.handleStart(ctx, send)
+      return this.handleStart(send)
     }
 
     return { handled: false }
@@ -360,18 +358,12 @@ export class CommandService {
     return { handled: true }
   }
 
-  private async handleStart(ctx: ICommandContext, send: SendFn): Promise<ICommandResult> {
-    if (ctx.admitted === true || this.isAdmin(ctx) || this.deps.access.isAllowed(ctx.from)) {
-      await send(`👋 Привіт! Я твій AI-агент.\n\nНадішли будь-яке повідомлення, щоб почати.\nВикористовуй /help, щоб побачити доступні команди.`)
-      return { handled: true }
-    }
-    const user = this.deps.access.getUser(ctx.from) ?? this.deps.access.registerPending(ctx.from)
-    accessLog.info(`denied: ${ctx.from}`)
-    if (!user.accessCode) {
-      await send(`👋 Привіт! Тебе ще немає у списку доступу. Звернися до власника бота, щоб отримати доступ.`)
-    } else {
-      await send(`👋 Привіт! Щоб отримати доступ, надішли цей код власнику бота:\n\n🔑 *${user.accessCode}*`)
-    }
+  /**
+   * Whoever reaches a command is answered: the door comes before commands
+   * (RANCH-128), so this hands out no code of its own.
+   */
+  private async handleStart(send: SendFn): Promise<ICommandResult> {
+    await send("Hi. Write a message to begin; /help lists the commands.")
     return { handled: true }
   }
 }

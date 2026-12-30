@@ -204,6 +204,33 @@ export interface IHandover {
   token: string
 }
 
+/**
+ * What the hub is asked about a messenger message before the model is
+ * (RANCH-128; ranch `specs/055-agent-connections/contracts/runtime.md` §2).
+ */
+export interface IMessengerQuestion {
+  /** The messenger: `telegram`. */
+  channel: string
+  /** The person who wrote: in a group the member, not the group. */
+  from: string
+  /** The chat passed only because the agent's rule answers everyone. */
+  open: boolean
+  /** The account that confirmed the chat as its own, when one did. */
+  by?: string
+}
+
+/**
+ * The hub's answer to it. Only `admitted: true` lets the message on. A
+ * refusal carries the hub's own sentence for the person, shown as received;
+ * it has none where the hub gave none, or did not answer in time. `ended`:
+ * the account behind the chat no longer reaches the agent.
+ */
+export interface IMessengerAnswer {
+  admitted: boolean
+  line?: string
+  ended?: boolean
+}
+
 export interface Message {
   id: string
   role: MessageRoleTypes

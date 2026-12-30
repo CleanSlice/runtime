@@ -7,6 +7,7 @@ import type { IAccessGateway } from "../../../domain/access.gateway"
  */
 export class PublicRepository implements IAccessStrategy {
   name = "public"
+  answersEveryone = true
 
   check(_userId: string, _gateway: IAccessGateway, _adminIds: string[]): AccessResult {
     return { allowed: true }

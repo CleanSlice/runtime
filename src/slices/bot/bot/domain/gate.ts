@@ -23,8 +23,9 @@ export const GateTypes = {
   Admin: "admin",
   /**
    * Somebody Ranch let in: a person signed in to a console (RANCH-88) or a
-   * visitor with a share link (RANCH-148). Approves nothing, runs commands
-   * as a non-administrator.
+   * visitor with a share link (RANCH-148). Runs commands as a
+   * non-administrator. Accepts nobody's code, but the signed-in person may
+   * confirm their own private chat on a messenger (RANCH-128).
    */
   Member: "member",
   /** Anybody else: the only one the access strategy is asked about. */

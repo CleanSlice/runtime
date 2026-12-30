@@ -1,19 +1,23 @@
-import type { IChannelGroup, IThinkingStep, Message, MessagePart, Streamer } from "./domain/channel.types"
+import type { IChannelGroup, IMessengerAnswer, IMessengerQuestion, IThinkingStep, Message, MessagePart, Streamer } from "./domain/channel.types"
 import type { ISource } from "../../runtime/loop/domain/loop.types"
 import { ChannelService } from "./domain/channel.service"
 import { ChannelGateway } from "./data/channel.gateway"
 import type { ChannelConfig } from "./domain/channel.types"
-import type { BridleSyncHandler, BridleSessionClearHandler, BridleMcpConnectedHandler, BridleBrowserStateHandler, IBridleDebugPayload } from "./data/repositories/bridle/bridle.repository"
+import type { BridleSyncHandler, BridleSessionClearHandler, BridleMcpConnectedHandler, BridleBrowserStateHandler, BridleChannelsSavedHandler, IBridleDebugPayload } from "./data/repositories/bridle/bridle.repository"
 import type { SessionActivity } from "../../agent/session/domain/activity"
 import type { IJobFailure } from "../../runtime/runtime/domain/cronTurn"
 import { existsSync } from "fs"
 import {
+  loadChannelStatus,
   migrateLegacyChannelFiles,
+  saveChannelStatus,
   updateChannelStatus,
   type ChannelFileType,
 } from "./data/channelFiles"
 import {
   type ITelegramFile,
+  forgetBeforeMs,
+  inChannelFilesTurn,
   loadTelegramFile,
   saveTelegramFile,
   telegramFilePath,
@@ -66,6 +70,11 @@ export class ChannelModule {
   // Mock channels mean a test/paddock harness — reconcile must never mix
   // real file/env channels into those runs.
   private hasMock = false
+  // Once the channels run, a reconcile also starts what it registers (RANCH-128).
+  private started = false
+  // The start, each read of saved channels and each change by the agent's
+  // own channel tools, one after another.
+  private turn: Promise<unknown> = Promise.resolve()
 
   constructor(configs: ChannelConfig[], agentDir?: string) {
     this.service = new ChannelService()
@@ -135,6 +144,8 @@ export class ChannelModule {
    * data/channels/* yet, so a chat-configured bot resolved to nothing and
    * stayed dead after every restart; this closes that race. Only registers
    * gateways — the subsequent ChannelService.start() starts everything once.
+   * On an agent whose channels already run (`rereadSaved`, RANCH-128) there
+   * is no such start to come, so what it registers it starts.
    */
   async reconcileFromDisk(): Promise<void> {
     if (!this.agentDir || this.hasMock) return
@@ -160,9 +171,77 @@ export class ChannelModule {
       } else {
         log.info(`${type} config landed with pulled state — registering`)
       }
-      this.service.add(new ChannelGateway(cfg, this.agentDir))
+      const gateway = new ChannelGateway(cfg, this.agentDir)
+      if (this.started) {
+        try {
+          await this.service.addAndStart(gateway)
+          await this.writeStatus(type, true)
+        } catch (err) {
+          // Not registered: the next save tries again.
+          this.activeKeys.delete(type)
+          await this.writeStatus(type, false, (err as Error).message)
+          log.error(`${type} failed to start after a save`, err)
+          continue
+        }
+      } else {
+        this.service.add(gateway)
+      }
       this.activeKeys.set(type, key)
     }
+  }
+
+  /**
+   * Channels were saved from a console (hub `channels_saved`, RANCH-128):
+   * read the channel folder from storage again and take what it holds, a
+   * replaced token or a removed bot. A running agent used to learn of
+   * neither before its restart, and meanwhile wrote its own older copy of
+   * the file over the new one. `pull` brings the folder from storage; with
+   * none (no S3) the folder on disk is the storage.
+   */
+  rereadSaved(pull?: () => Promise<void>): Promise<void> {
+    return this.inTurn(async () => {
+      const agentDir = this.agentDir
+      if (!agentDir || this.hasMock) return
+      let failed: unknown
+      if (pull) {
+        // The folder also holds the status file, which only this runtime
+        // writes: storage's copy of it is the same or older, never newer.
+        const status = await loadChannelStatus(agentDir)
+        try {
+          await inChannelFilesTurn(agentDir, pull)
+        } catch (err) {
+          failed = err
+        }
+        await saveChannelStatus(agentDir, status)
+      }
+      // Also after a read that broke half way: the file of a disconnected
+      // bot may be among what did arrive, and that bot must not go on answering.
+      await this.reconcileFromDisk()
+      if (failed) throw failed
+    })
+  }
+
+  /**
+   * The disconnects Ranch noted in the channel files (RANCH-128): a
+   * messenger, the time before which the people let in over it are
+   * forgotten, and the value as it is written. Ranch keeps it through the
+   * next connect, so it is read at every start and after every save.
+   */
+  async forgetBefore(): Promise<Array<{ channel: string; before: number; written: string }>> {
+    if (!this.agentDir || this.hasMock) return []
+    const file = await loadTelegramFile(this.agentDir)
+    const before = forgetBeforeMs(file)
+    return before === undefined ? [] : [{ channel: "telegram", before, written: JSON.stringify(file.forgetBefore) }]
+  }
+
+  /**
+   * One at a time: a start, a save from a console and the agent's own
+   * channel tools must not register one bot twice.
+   */
+  private inTurn<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.turn.then(run)
+    this.turn = next.catch(() => {})
+    return next
   }
 
   /**
@@ -199,6 +278,34 @@ export class ChannelModule {
     if (bridle instanceof ChannelGateway) {
       bridle.onBrowserState(handler)
     }
+  }
+
+  /**
+   * Register a handler that runs when the bridle hub says channels were
+   * saved from a console (RANCH-128). No-op when the bridle channel isn't
+   * configured.
+   */
+  onBridleChannelsSaved(handler: BridleChannelsSavedHandler): void {
+    const bridle = this.service.get("bridle")
+    if (bridle instanceof ChannelGateway) {
+      bridle.onChannelsSaved(handler)
+    }
+  }
+
+  /**
+   * Whether the bridle hub said it answers the question about a messenger
+   * message (RANCH-128). False without a bridle channel, and on a hub that
+   * said nothing: no question is asked then.
+   */
+  bridleAnswersMessenger(): boolean {
+    const bridle = this.service.get("bridle")
+    return bridle instanceof ChannelGateway ? bridle.answersMessenger() : false
+  }
+
+  /** Ask the bridle hub about a messenger message before the model is asked (RANCH-128). */
+  askBridleAboutMessenger(question: IMessengerQuestion): Promise<IMessengerAnswer> {
+    const bridle = this.service.get("bridle")
+    return bridle instanceof ChannelGateway ? bridle.askMessenger(question) : Promise.resolve({ admitted: false })
   }
 
   /** Whether a channel of this name is registered, so a message to it has somewhere to go. */
@@ -272,17 +379,21 @@ export class ChannelModule {
     this.service.onMessage(handler)
   }
 
-  async start(): Promise<void> {
-    const results = await this.service.start()
-    // Persist live state per channel so the platform (admin Channels tab)
-    // sees connected/disconnected + reason instead of guessing from config
-    // presence. The file rides the regular S3 sync.
-    for (const r of results) {
-      await this.writeStatus(r.name, r.ok, r.error)
-    }
+  start(): Promise<void> {
+    return this.inTurn(async () => {
+      const results = await this.service.start()
+      this.started = true
+      // Persist live state per channel so the platform (admin Channels tab)
+      // sees connected/disconnected + reason instead of guessing from config
+      // presence. The file rides the regular S3 sync.
+      for (const r of results) {
+        await this.writeStatus(r.name, r.ok, r.error)
+      }
+    })
   }
 
   async stop(): Promise<void> {
+    this.started = false
     await this.service.stop()
   }
 
@@ -324,7 +435,19 @@ export class ChannelModule {
   // Persist-first, connect-second so a successful tool call survives restart;
   // a failed connect rolls the file back to its previous state.
 
-  async setTelegram(entry: ITelegramFileEntry): Promise<void> {
+  setTelegram(entry: ITelegramFileEntry): Promise<void> {
+    return this.inTurn(() => this.setTelegramNow(entry))
+  }
+
+  setSlack(entry: ISlackFileEntry): Promise<void> {
+    return this.inTurn(() => this.setSlackNow(entry))
+  }
+
+  removeChannel(type: ChannelFileType): Promise<boolean> {
+    return this.inTurn(() => this.removeChannelNow(type))
+  }
+
+  private async setTelegramNow(entry: ITelegramFileEntry): Promise<void> {
     this.requireAgentDir("setTelegram")
     const prev = await loadTelegramFile(this.agentDir!)
     // Patch config fields only — the group registry living in the same file
@@ -353,7 +476,7 @@ export class ChannelModule {
     }
   }
 
-  async setSlack(entry: ISlackFileEntry): Promise<void> {
+  private async setSlackNow(entry: ISlackFileEntry): Promise<void> {
     this.requireAgentDir("setSlack")
     const prev = await loadSlackFile(this.agentDir!)
     await saveSlackFile(this.agentDir!, entry)
@@ -376,7 +499,7 @@ export class ChannelModule {
     }
   }
 
-  async removeChannel(type: ChannelFileType): Promise<boolean> {
+  private async removeChannelNow(type: ChannelFileType): Promise<boolean> {
     this.requireAgentDir("removeChannel")
     const path = type === "telegram"
       ? telegramFilePath(this.agentDir!)
@@ -387,8 +510,12 @@ export class ChannelModule {
     // the channel on restart. Credentials and the telegram group registry are
     // dropped on purpose (groups belong to that bot token; a future bot
     // rebuilds its own from my_chat_member updates).
-    if (type === "telegram") await saveTelegramFile(this.agentDir!, { removed: true })
-    else await saveSlackFile(this.agentDir!, { removed: true })
+    if (type === "telegram") {
+      // The disconnect Ranch noted outlives this rewrite too (RANCH-128): a
+      // start that finds the people of that disconnect still let in drops them.
+      const { forgetBefore } = await loadTelegramFile(this.agentDir!)
+      await saveTelegramFile(this.agentDir!, { removed: true, ...(forgetBefore !== undefined ? { forgetBefore } : {}) })
+    } else await saveSlackFile(this.agentDir!, { removed: true })
     this.activeKeys.delete(type)
     // A live channel may still exist even with no file (env-sourced).
     const stopped = await this.service.removeAndStop(type)
