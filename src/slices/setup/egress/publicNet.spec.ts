@@ -284,6 +284,25 @@ describe("publicBrowserArgs", () => {
     late.close()
   }, 5000)
 
+  test("a slow server gets the end of an upload whose sender has left", async () => {
+    for (let size = 1_000_000; size < 1_400_000; size += 37_777) {
+      let got = 0
+      let closed: () => void
+      const ended = new Promise<void>((resolve) => { closed = resolve })
+      const slow = createServer((socket) => {
+        socket.on("error", () => {})
+        socket.on("data", (d) => { got += d.length; socket.pause(); setTimeout(() => socket.resume(), 2) })
+        socket.on("close", () => closed())
+      })
+      await new Promise<void>((resolve) => slow.listen(0, "127.0.0.1", resolve))
+      const { socket } = await tunnel(`localhost:${(slow.address() as AddressInfo).port}`)
+      socket.end(Buffer.alloc(size))
+      await ended
+      expect(got).toBe(size)
+      slow.close()
+    }
+  }, 5000)
+
   test("a tunnel to port 80 goes to port 80", async () => {
     spyOn(dns, "lookup").mockResolvedValue([{ address: "127.0.0.9", family: 4 }] as never)
     const { socket, status, answer } = await tunnel("localhost:80")

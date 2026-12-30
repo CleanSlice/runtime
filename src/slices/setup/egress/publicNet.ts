@@ -135,7 +135,14 @@ function bodyLength(headers: string[]): number {
 async function serve(client: Socket): Promise<void> {
   let server: Socket | undefined
   client.on("error", () => client.destroy())
-  client.on("close", () => server?.destroy())
+  client.on("close", () => {
+    if (!server || server.destroyed) return
+    // What the client sent last may still wait for a slow server: it is written out first, for as long as a stalled one is given.
+    const to = server
+    const late = setTimeout(() => to.destroy(), 30_000)
+    to.on("close", () => clearTimeout(late))
+    to.end(() => to.destroy())
+  })
   const { method, target, headers, rest } = await readHead(client)
   const tunnel = method === "CONNECT"
   try {
