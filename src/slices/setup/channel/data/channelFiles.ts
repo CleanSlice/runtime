@@ -76,6 +76,10 @@ export async function loadChannelStatus(agentDir: string): Promise<IChannelStatu
   return (await readJson<IChannelStatusFile>(channelStatusPath(agentDir))) ?? {}
 }
 
+export async function saveChannelStatus(agentDir: string, file: IChannelStatusFile): Promise<void> {
+  await writeJsonAtomic(channelStatusPath(agentDir), file)
+}
+
 /**
  * Read-modify-write a single channel's status entry. Pass null to drop the
  * entry (channel removed — its state is no longer known, not "disconnected").

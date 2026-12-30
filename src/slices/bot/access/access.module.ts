@@ -1,6 +1,6 @@
 import { AccessService } from "./domain/access.service"
 import { AccessGateway } from "./data/access.gateway"
-import type { IAccessStrategy, StrategyName, StrategyOverride, UserRecord } from "./domain/access.types"
+import type { IAccessStrategy, IAdmission, IChatNote, StrategyName, StrategyOverride, UserRecord } from "./domain/access.types"
 import { ApprovalRepository } from "./data/repositories/approval/approval.repository"
 import { OpenRepository } from "./data/repositories/open/open.repository"
 import { PublicRepository } from "./data/repositories/public/public.repository"
@@ -67,16 +67,42 @@ export class AccessModule {
     return this.service.isAllowed(userId)
   }
 
-  registerPending(userId: string): UserRecord {
-    return this.service.registerPending(userId)
+  /** The record of a chat the door refused, with its code under a rule that gives one. */
+  registerPending(userId: string, chat?: IChatNote): UserRecord {
+    return this.service.registerPending(userId, chat)
   }
 
   getUser(userId: string): UserRecord | undefined {
     return this.service.getUser(userId)
   }
 
+  /** A bot administrator accepts a waiting chat's code. */
   approve(code: string): UserRecord | undefined {
     return this.service.approve(code)
+  }
+
+  /** A person Ranch signed in confirms their own chat: their whole message, and their account (RANCH-128). */
+  confirmOwn(text: string, account: string): UserRecord | undefined {
+    return this.service.confirmOwn(text, account)
+  }
+
+  /** Forgets that a chat was let in: its next message gets a code. */
+  forget(userId: string): boolean {
+    return this.service.forget(userId)
+  }
+
+  /**
+   * Drops the people let in over a messenger before a time; people with no
+   * note of a messenger stay. `written` is the time as the channel file holds
+   * it: one that is not a past time is applied once.
+   */
+  forgetBefore(channel: string, before: number, written?: string): number {
+    return this.service.forgetBefore(channel, before, written)
+  }
+
+  /** What the hub is told of a chat that passed the door. */
+  admission(userId: string): IAdmission {
+    return this.service.admission(userId)
   }
 
   stats() {

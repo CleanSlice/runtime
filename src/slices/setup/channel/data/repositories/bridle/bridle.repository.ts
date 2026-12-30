@@ -9,6 +9,8 @@ import {
   type IActing,
   type IHandover,
   type IMessageAttachment,
+  type IMessengerAnswer,
+  type IMessengerQuestion,
   type IThinkingStep,
   type Message,
   type MessagePart,
@@ -238,6 +240,16 @@ export interface IBridleDebugPayload {
 const TOOL_STATE_DEBOUNCE_MS = 500
 
 /**
+ * How long the hub has to answer `messenger_message` (RANCH-128). Five
+ * seconds covers this socket's 3 s reconnect; after that the message is not
+ * answered, since an outage must not be free use.
+ */
+const MESSENGER_ANSWER_MS = 5000
+
+/** The hub says that Ranch saved this agent's channels from a console (RANCH-128). */
+export type BridleChannelsSavedHandler = () => void
+
+/**
  * Bridle channel — agent connects TO the Bridle hub (NestJS API) as a socket.io client.
  * The hub relays messages between browser users and this agent.
  *
@@ -255,7 +267,13 @@ export class BridleRepository implements IChannelGateway {
   private sessionClearHandler?: BridleSessionClearHandler
   private mcpConnectedHandler?: BridleMcpConnectedHandler
   private browserStateHandler?: BridleBrowserStateHandler
+  private channelsSavedHandler?: BridleChannelsSavedHandler
   private socket: Socket | null = null
+  /**
+   * What the hub said it can do, in its answer to the current socket's
+   * handshake (RANCH-128). A hub that said nothing promised nothing.
+   */
+  private hubCapabilities: string[] = []
   /** The latest tool state handed in, and the timer that sends it (CLEAN-245). */
   private toolState: unknown = null
   private toolStateTimer: ReturnType<typeof setTimeout> | null = null
@@ -308,6 +326,37 @@ export class BridleRepository implements IChannelGateway {
    */
   onBrowserState(handler: BridleBrowserStateHandler): void {
     this.browserStateHandler = handler
+  }
+
+  /**
+   * Register a handler to run when the hub says channels were saved from a
+   * console (`channels_saved`, RANCH-128). Wired to a pull of the channel
+   * folder: a running agent otherwise learns of a replaced token or a
+   * disconnect at its next start, and writes its older copy over it.
+   */
+  onChannelsSaved(handler: BridleChannelsSavedHandler): void {
+    this.channelsSavedHandler = handler
+  }
+
+  /** Whether the hub said it answers `messenger_message` (RANCH-128). Without that it is never asked. */
+  answersMessenger(): boolean {
+    return this.hubCapabilities.includes("messenger_message")
+  }
+
+  /**
+   * Ask the hub about a messenger message before the model is asked
+   * (RANCH-128). No answer in `MESSENGER_ANSWER_MS` is a refusal, and so is
+   * a socket that broke with the question on its way. A question that never
+   * left is taken back, so that the hub does not count it after a reconnect.
+   */
+  askMessenger(question: IMessengerQuestion): Promise<IMessengerAnswer> {
+    const socket = this.socket
+    if (!socket) return Promise.resolve(readMessengerAnswer(undefined))
+    return new Promise((resolve) => {
+      socket.timeout(MESSENGER_ANSWER_MS).emit("messenger_message", question, (err: Error | null, answer: unknown) => {
+        resolve(readMessengerAnswer(err ? undefined : answer))
+      })
+    })
   }
 
   async start(): Promise<void> {
@@ -539,22 +588,47 @@ export class BridleRepository implements IChannelGateway {
     const url = this.apiUrl
     log.info(`connecting to hub at ${url}`)
 
-    this.socket = io(url, {
+    // Prefer BRIDLE_AGENT_ID; fall back to BRIDLE_BOT_ID so older
+    // workflow templates / .env files keep working through the rename.
+    const auth = hubHandshake(
+      process.env.BRIDLE_API_KEY ?? "",
+      process.env.BRIDLE_AGENT_ID ?? process.env.BRIDLE_BOT_ID ?? "",
+    )
+    const socket = io(url, {
       transports: ["websocket", "polling"],
       reconnection: true,
       reconnectionDelay: 3000,
       reconnectionAttempts: Infinity,
-      // Prefer BRIDLE_AGENT_ID; fall back to BRIDLE_BOT_ID so older
-      // workflow templates / .env files keep working through the rename.
-      auth: hubHandshake(
-        process.env.BRIDLE_API_KEY ?? "",
-        process.env.BRIDLE_AGENT_ID ?? process.env.BRIDLE_BOT_ID ?? "",
-      ),
+      auth,
     })
+    this.socket = socket
+    this.hubCapabilities = []
+    // What the hub says it can do, and `channels_saved`, count only on the
+    // socket in use, and only if it went with the agent's own token: the
+    // shared hub key alone proves no agent (RANCH-128).
+    const honoured = () => this.socket === socket && !!auth.token
 
     this.socket.on("connect", () => {
       log.info("connected to hub")
+      // A new handshake: what the last one was answered is over. It is kept
+      // while the connection is down, so that an outage is not free use.
+      this.hubCapabilities = []
       this.register()
+    })
+
+    // The hub's answer to the handshake (RANCH-128). A hub older than that
+    // sends none, and is then asked nothing.
+    this.socket.on("welcome", (data: unknown) => {
+      if (!honoured()) return
+      const said = (data as { capabilities?: unknown } | null)?.capabilities
+      this.hubCapabilities = Array.isArray(said) ? said.filter((c): c is string => typeof c === "string") : []
+      if (this.hubCapabilities.length) log.info(`the hub can: ${this.hubCapabilities.join(", ")}`)
+    })
+
+    this.socket.on("channels_saved", () => {
+      if (!honoured()) return
+      log.info("channels_saved from hub")
+      this.channelsSavedHandler?.()
     })
 
     this.socket.on("disconnect", (reason) => {
@@ -772,6 +846,22 @@ export function readHandover(raw: unknown): IHandover | undefined {
   const token = (raw as { token?: unknown }).token
   if (typeof token !== "string" || !token.trim()) return undefined
   return { token }
+}
+
+/**
+ * The hub's acknowledgement of `messenger_message` (RANCH-128):
+ * `{ admitted: true }`, or `{ admitted: false, line, ended? }`. Only `true`
+ * admits; no answer, and anything else, is a refusal. `line` is kept as it
+ * came, and `ended` counts only as `true`.
+ */
+function readMessengerAnswer(raw: unknown): IMessengerAnswer {
+  const o = (raw && typeof raw === "object" ? raw : {}) as { admitted?: unknown; line?: unknown; ended?: unknown }
+  if (o.admitted === true) return { admitted: true }
+  return {
+    admitted: false,
+    ...(typeof o.line === "string" && o.line.trim() ? { line: o.line } : {}),
+    ended: o.ended === true,
+  }
 }
 
 function readUser(raw: unknown): { id: string; email?: string } | undefined {

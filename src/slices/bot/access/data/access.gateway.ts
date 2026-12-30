@@ -5,6 +5,8 @@ import type { UserRecord, StrategyOverride } from "../domain/access.types"
 interface AccessStore {
   users: Record<string, UserRecord>
   strategyOverride?: StrategyOverride
+  /** Per messenger, the `forgetBefore` that was applied once and is not applied again (RANCH-128). */
+  forgetBeforeApplied?: Record<string, string>
 }
 
 export class AccessGateway implements IAccessGateway {
@@ -38,6 +40,10 @@ export class AccessGateway implements IAccessGateway {
     this.store.users[user.userId] = user
   }
 
+  deleteUser(userId: string): void {
+    delete this.store.users[userId]
+  }
+
   getAllUsers(): UserRecord[] {
     return Object.values(this.store.users)
   }
@@ -49,5 +55,13 @@ export class AccessGateway implements IAccessGateway {
   setStrategyOverride(override: StrategyOverride | undefined): void {
     if (override) this.store.strategyOverride = override
     else delete this.store.strategyOverride
+  }
+
+  getForgetNote(channel: string): string | undefined {
+    return this.store.forgetBeforeApplied?.[channel]
+  }
+
+  setForgetNote(channel: string, written: string): void {
+    this.store.forgetBeforeApplied = { ...this.store.forgetBeforeApplied, [channel]: written }
   }
 }

@@ -1,5 +1,5 @@
 import { describe, expect, test, beforeEach, afterEach } from "bun:test"
-import { mkdtempSync, rmSync, existsSync, readFileSync } from "fs"
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync } from "fs"
 import { tmpdir } from "os"
 import { join } from "path"
 import { S3SyncService } from "./s3-sync.gateway"
@@ -65,5 +65,32 @@ describe("S3SyncService deferred pull", () => {
 
     await new Promise(r => setTimeout(r, 50)) // debounced flush propagates the delete
     expect(store.has("bots/x/data/sessions/a.jsonl")).toBe(false)
+  })
+})
+
+/**
+ * What `channels_saved` rests on (RANCH-128): a folder read again from
+ * storage while the agent runs is not pushed back from the agent's own copy,
+ * though that copy had a change still waiting for its push.
+ */
+describe("S3SyncService — a folder pulled again while running", () => {
+  let dir: string
+  beforeEach(() => { dir = mkdtempSync(join(tmpdir(), "s3sync-")) })
+  afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
+
+  test("the agent's older copy of a channel file is not written over what a console saved", async () => {
+    const file = "data/channels/telegram.json"
+    const { svc, store } = makeService(dir, { [file]: `{"botToken":"111:old"}`, "SOUL.md": "soul" })
+    await svc.pull()
+    // The agent rewrote its copy a moment ago; the push has not happened yet.
+    writeFileSync(join(dir, file), `{"botToken":"111:old","groups":{}}`)
+    // A console saves a new token, and the agent is told to read the folder again.
+    store.set(`bots/x/${file}`, `{"botToken":"222:new"}`)
+
+    await svc.pull("data/channels")
+    expect(readFileSync(join(dir, file), "utf8")).toBe(`{"botToken":"222:new"}`)
+
+    await svc.push()
+    expect(store.get(`bots/x/${file}`)).toBe(`{"botToken":"222:new"}`)
   })
 })

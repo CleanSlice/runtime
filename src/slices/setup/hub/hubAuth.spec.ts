@@ -11,10 +11,15 @@ describe("what a call to the hub carries", () => {
   it("sends the agent's own token beside the key", () => {
     process.env.RANCH_API_TOKEN = "agent-token"
     expect(hubHeaders("key")).toEqual({ "x-bridle-api-key": "key", authorization: "Bearer agent-token" })
-    expect(hubHandshake("key", "agent-1")).toEqual({ apiKey: "key", agentId: "agent-1", token: "agent-token" })
+    expect(hubHandshake("key", "agent-1")).toEqual({
+      apiKey: "key",
+      agentId: "agent-1",
+      token: "agent-token",
+      capabilities: ["messenger_access"],
+    })
   })
 
-  it("sends the key alone where the pod was given no token", () => {
+  it("sends the key alone where the pod was given no token, and promises nothing: what the hub would say back is not honoured there", () => {
     delete process.env.RANCH_API_TOKEN
     expect(hubHeaders("key")).toEqual({ "x-bridle-api-key": "key" })
     expect(hubHandshake("key", "agent-1")).toEqual({ apiKey: "key", agentId: "agent-1" })

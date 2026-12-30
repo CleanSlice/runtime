@@ -1,7 +1,8 @@
 export { AccessModule } from "./access.module"
-export type { UserRecord, UserStatus, AccessResult, IAccessStrategy, StrategyName, StrategyOverride } from "./domain/access.types"
+export type { UserRecord, UserStatus, AccessResult, IAccessStrategy, StrategyName, StrategyOverride, IChatNote, IAdmission } from "./domain/access.types"
 export type { IAccessGateway } from "./domain/access.gateway"
 export { AccessGateway } from "./data/access.gateway"
+export { LET_IN_WORDS, tellLetIn } from "./domain/letIn"
 
 export { OpenRepository } from "./data/repositories/open/open.repository"
 export { PublicRepository } from "./data/repositories/public/public.repository"

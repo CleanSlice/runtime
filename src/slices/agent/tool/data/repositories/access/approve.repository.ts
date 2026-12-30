@@ -1,5 +1,6 @@
 import { z } from "zod"
 import type { Tool, ToolContext } from "../../../domain/tool.types"
+import { tellLetIn } from "../../../../../bot/access/domain/letIn"
 
 const schema = z.object({
   code: z.string().describe("The 6-character access code from the user requesting access"),
@@ -18,6 +19,8 @@ export const ApproveUserTool: Tool = {
 
     const user = ctx.access.approve(code.toUpperCase())
     if (!user) return { error: `No pending user found with code "${code}".` }
+    // Told in their own messenger (RANCH-128): this tool promised a notice and sent none.
+    if (ctx.channels) await tellLetIn(ctx.channels, user)
 
     return {
       success: true,

@@ -3,6 +3,7 @@ import type { IAccessGateway } from "../../../domain/access.gateway"
 
 export class OpenRepository implements IAccessStrategy {
   name = "open"
+  answersEveryone = true
 
   check(_userId: string, _gateway: IAccessGateway, _adminIds: string[]): AccessResult {
     return { allowed: true }

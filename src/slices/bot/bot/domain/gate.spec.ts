@@ -35,7 +35,7 @@ describe("gateFor", () => {
 /** `BotService` with everything around it recorded. */
 function make(opts: { adminIds?: string[]; allowed?: string[]; pendingCode?: string } = {}) {
   const sent: Array<{ to: string; text: string }> = []
-  const commands: Array<{ from: string; text: string; isAdmin?: boolean; admitted?: boolean }> = []
+  const commands: Array<{ from: string; text: string; isAdmin?: boolean }> = []
   const asked: string[] = []
   const registered: string[] = []
   const approved: string[] = []
@@ -45,7 +45,7 @@ function make(opts: { adminIds?: string[]; allowed?: string[]; pendingCode?: str
       asked.push(id)
       return (opts.allowed ?? []).includes(id)
     },
-    getUser: () => undefined,
+    confirmOwn: () => undefined,
     registerPending: (id: string) => {
       registered.push(id)
       return { userId: id, status: "pending", accessCode: "ABC123", createdAt: 0 }
@@ -59,8 +59,8 @@ function make(opts: { adminIds?: string[]; allowed?: string[]; pendingCode?: str
   const bot = new BotService({
     access: access as never,
     commands: {
-      handle: async (ctx: { from: string; text: string; isAdmin?: boolean; admitted?: boolean }) => {
-        commands.push({ from: ctx.from, text: ctx.text, isAdmin: ctx.isAdmin, admitted: ctx.admitted })
+      handle: async (ctx: { from: string; text: string; isAdmin?: boolean }) => {
+        commands.push({ from: ctx.from, text: ctx.text, isAdmin: ctx.isAdmin })
         if (ctx.text === "/memory") return { handled: true, passthrough: "What do you remember about me?" }
         return { handled: ctx.text.startsWith("/") }
       },
@@ -108,9 +108,9 @@ describe("BotService.route — a console Admin under their own id", () => {
 
     expect(await bot.route(hub("user-a", "ABC123"), "s")).toEqual({ action: "handled" })
     expect(approved).toEqual([])
-    expect(commands[0]!.isAdmin).toBe(false)
+    expect(commands).toEqual([])
     expect(asked).toEqual(["user-a"])
-    expect(sent[0]!.text).toContain("Access denied")
+    expect(sent[0]!.text).toContain("ABC123")
   })
 
   test("the Owner, still `admin`, is an administrator with or without the flag", async () => {
@@ -157,7 +157,7 @@ describe("BotService.route — another agent's question", () => {
 
     expect(await bot.route(hub("peer:connection-1:ctx-1", "hi"), "s")).toEqual({ action: "handled" })
     expect(asked).toEqual(["peer:connection-1:ctx-1"])
-    expect(sent[0]!.text).toContain("Access denied")
+    expect(sent[0]!.text).toContain("ABC123")
   })
 })
 
@@ -177,18 +177,26 @@ describe("BotService.route — everybody else, as before", () => {
     expect(sent[0]!.text).toContain("ABC123")
   })
 
-  test("a command is handled before the access check, as it always was", async () => {
-    const { bot, asked, commands } = make()
+  test("a command of a visitor it does not let in is not run: the door comes first (RANCH-128)", async () => {
+    const { bot, asked, commands, sent } = make()
+
+    expect(await bot.route(hub("share-7", "/start"), "s")).toEqual({ action: "handled" })
+    expect(commands).toEqual([])
+    expect(asked).toEqual(["share-7"])
+    expect(sent[0]!.text).toContain("ABC123")
+  })
+
+  test("a command of a visitor it lets in is handled as it always was", async () => {
+    const { bot, commands } = make({ allowed: ["share-7"] })
 
     expect(await bot.route(hub("share-7", "/start"), "s")).toEqual({ action: "handled" })
     expect(commands).toEqual([{ from: "share-7", text: "/start", isAdmin: false }])
-    expect(asked).toEqual([])
   })
 
   test("a command the model answers is routed like any other question", async () => {
     const stranger = make()
     expect(await stranger.bot.route(hub("anon-1", "/memory"), "s")).toEqual({ action: "handled" })
-    expect(stranger.sent[0]!.text).toContain("Access denied")
+    expect(stranger.sent[0]!.text).toContain("ABC123")
 
     const known = make({ allowed: ["share-7"] })
     expect(await known.bot.route(hub("share-7", "/memory"), "s")).toEqual({
@@ -244,19 +252,19 @@ describe("BotService.route — a signed-in console person", () => {
     expect(approved).toEqual([])
   })
 
-  test("runs commands as a non-administrator, told they are let in", async () => {
+  test("runs commands as a non-administrator", async () => {
     const { bot, commands } = make()
 
     await bot.route(member("/start"), "s")
 
-    expect(commands).toEqual([{ from: "user-b", text: "/start", isAdmin: false, admitted: true }])
+    expect(commands).toEqual([{ from: "user-b", text: "/start", isAdmin: false }])
   })
 
   test("the same message with neither an acting token nor the hub's word is still asked for a code", async () => {
     const { bot, sent } = make()
 
     expect(await bot.route(hub("share-7", "hello"), "s")).toEqual({ action: "handled" })
-    expect(sent[0]!.text).toContain("Access denied")
+    expect(sent[0]!.text).toContain("ABC123")
   })
 })
 
@@ -296,6 +304,6 @@ describe("BotService.route — a visitor with a share link", () => {
     await bot.route(visitor("/access public"), "s")
 
     expect(approved).toEqual([])
-    expect(commands.map((c) => [c.isAdmin, c.admitted])).toEqual([[false, true], [false, true]])
+    expect(commands.map((c) => c.isAdmin)).toEqual([false, false])
   })
 })

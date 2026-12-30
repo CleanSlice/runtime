@@ -328,6 +328,10 @@ export class TelegramRepository {
 
         const json = (await res.json()) as { ok: boolean; result: TelegramUpdate[]; description?: string }
         if (!json.ok) { await this.wait(5000); continue }
+        // Stopped while this poll was open, for up to 30 s (RANCH-128): a
+        // bot that was removed or replaced delivers nothing more, and writes
+        // no group of its own into a file that is no longer its.
+        if (!this.running) break
 
         for (const update of json.result) {
           this.offset = update.update_id + 1

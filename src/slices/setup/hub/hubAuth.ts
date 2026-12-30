@@ -34,8 +34,18 @@ export function hubHeadersFor(key: string, actor: IActor | undefined): Record<st
   return { ...own, [ACTING_TOKEN_HEADER]: actor.token }
 }
 
-/** The socket handshake: the same two proofs, as the hub reads them. */
-export function hubHandshake(apiKey: string, agentId: string): { apiKey: string; agentId: string; token?: string } {
+/**
+ * The socket handshake: the same two proofs, as the hub reads them, and what
+ * this runtime can do (RANCH-128). `messenger_access` promises sections 2 to
+ * 7 of ranch `specs/055-agent-connections/contracts/runtime.md`; a hub that
+ * does not know the field does not read it. It is said only with the agent's
+ * own token: on the hub key alone this runtime honours neither the hub's
+ * answer nor `channels_saved`, so it promises nothing there.
+ */
+export function hubHandshake(
+  apiKey: string,
+  agentId: string,
+): { apiKey: string; agentId: string; token?: string; capabilities?: string[] } {
   const token = agentToken()
-  return { apiKey, agentId, ...(token ? { token } : {}) }
+  return { apiKey, agentId, ...(token ? { token, capabilities: ["messenger_access"] } : {}) }
 }
